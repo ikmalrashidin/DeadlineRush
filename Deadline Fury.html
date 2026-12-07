@@ -1,0 +1,1090 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deadline Fury</title>
+<meta name="claude:search" content="A 3D browser game set in a lecturer's office: a lecturer waits behind a desk and grows more furious as your university assignments become critical, with the fury computed by a Mamdani fuzzy-logic engine. Finish maths, writing, coding, fuzzy-lab and presentation assignments through distinct mini-games and hand-in rituals before their deadlines. Toon-shaded room with a live chalkboard and wooden-framed chalkboard panels, like an arcade time-management game.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Caveat+Brush&display=swap" rel="stylesheet">
+<style>
+/* VOICE: playful arcade, a little mischievous, never mean
+   IDEA: office hours in a lecturer's room; every panel is a small chalkboard in a wooden frame
+   PICTURE: the full-screen 3D office: Dr. Fuzzworth behind his desk, a live chalkboard behind him
+   COLOUR and TYPE: chalkboard green-black, chalk white, chalk yellow, fury red; Fredoka UI with Caveat Brush chalk lettering
+   LAYOUT: scene fills the screen; HUD top-left, fury meter top-centre, assignments on the right, mini-game bottom-left */
+:root{color-scheme:dark;--board:#1b2a24;--board2:#22362e;--frame:#8a5a36;--chalk:#f3f1e7;--dim:#b4c2b9;--yellow:#f7e463;--red:#e8452c;--teal:#4fc1c6;--ui:'Fredoka',system-ui,sans-serif;--hand:'Caveat Brush','Comic Sans MS',cursive}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{overflow:hidden;background:#101915;color:var(--chalk);font:16px/1.45 var(--ui)}
+[hidden]{display:none!important}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+.slate{background:rgba(27,42,36,.93);border:3px solid var(--frame);border-radius:14px;box-shadow:0 12px 30px rgba(0,0,0,.45),inset 0 0 0 1px rgba(255,255,255,.05)}
+.btn{font:600 15px var(--ui);color:#1b2a24;background:var(--chalk);border:0;border-radius:10px;padding:10px 16px;min-height:44px;cursor:pointer;box-shadow:0 3px 0 #9aa79f;transition:transform .08s}
+.btn:active{transform:translateY(2px);box-shadow:0 1px 0 #9aa79f}
+.btn:focus-visible,input:focus-visible{outline:3px solid var(--yellow);outline-offset:2px}
+.btn.y{background:var(--yellow);box-shadow:0 3px 0 #b3a23d}
+.btn.ghost{background:transparent;color:var(--chalk);border:2px solid #4c6358;box-shadow:none}
+.btn.sm{padding:6px 12px;min-height:36px;font-size:14px}
+input{font:500 16px var(--ui);color:var(--chalk);background:#13201b;border:2px solid #4c6358;border-radius:10px;padding:10px 12px;min-height:44px}
+.num{font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="gl" aria-label="3D office scene with the lecturer"></canvas>
+
+<style>
+#hud{position:fixed;left:16px;top:16px;padding:12px 14px;width:230px}
+#hud .day{font:28px/1 var(--hand);color:var(--yellow)}
+#hud .sem{height:8px;border-radius:6px;background:#0f1914;margin:8px 0 10px;overflow:hidden}
+#hud .sem i{display:block;height:100%;width:0;background:var(--teal)}
+#hud .row{display:flex;justify-content:space-between;font-size:14px;color:var(--dim)}
+#hud .row b{color:var(--chalk);font-weight:600}
+.strikes span{display:inline-block;width:18px;text-align:center;font-weight:700;color:#4c6358}
+.strikes span.on{color:var(--red)}
+#hudBtns{position:fixed;right:16px;top:16px;display:flex;gap:8px}
+</style>
+<div id="hud" class="slate" hidden>
+  <div class="day">Day <span class="num" id="hDay">0.0</span> / 14</div>
+  <div class="sem"><i id="hSem"></i></div>
+  <div class="row"><span>Marks earned</span><b class="num" id="hMarks">0.0</b></div>
+  <div class="row"><span>Late strikes</span><b class="strikes" id="hStrikes"><span>✕</span><span>✕</span><span>✕</span></b></div>
+</div>
+<div id="hudBtns" hidden><button class="btn ghost sm" id="bMute" aria-pressed="false">Sound on</button><button class="btn ghost sm" id="bPause">Pause</button></div>
+
+<style>
+#fury{position:fixed;left:50%;top:16px;transform:translateX(-50%);width:min(440px,calc(100% - 560px));padding:10px 14px 12px}
+#fury .t{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+#fury .lvl{font:30px/1 var(--hand);color:var(--yellow)}
+#fury .val{font-weight:700;font-size:20px}
+#fury .bar{height:14px;border-radius:8px;background:linear-gradient(90deg,#3e8f7f,#4fc1c6 25%,#f7e463 50%,#f39a3d 70%,#e8452c 90%);position:relative;margin:8px 0 8px;box-shadow:inset 0 0 0 2px rgba(0,0,0,.25)}
+#fury .bar i{position:absolute;top:-5px;width:6px;height:24px;border-radius:3px;background:#fff;box-shadow:0 0 0 2px #1b2a24;transform:translateX(-3px);left:0}
+#fury .mus{display:flex;gap:6px;flex-wrap:wrap;font-size:13px;color:var(--dim)}
+#fury .mus span{padding:1px 8px;border-radius:999px;border:1px solid #3a5047}
+#fury .mus span.hi{color:#1b2a24;background:var(--yellow);border-color:var(--yellow)}
+#fury .why{font-size:13px;color:var(--dim);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style>
+<div id="fury" class="slate" hidden>
+  <div class="t"><span class="lvl" id="fLvl">Calm</span><span class="val num" id="fVal">0</span></div>
+  <div class="bar"><i id="fMark"></i></div>
+  <div class="mus" id="fMus"></div>
+  <div class="why" id="fWhy"></div>
+</div>
+
+<style>
+#bubble{position:fixed;left:0;top:0;max-width:280px;background:#fffdf4;color:#1d1a16;font:22px/1.15 var(--hand);padding:10px 14px;border-radius:16px;box-shadow:0 8px 20px rgba(0,0,0,.35);transform:translate(-100%,-50%);pointer-events:none;transition:opacity .2s}
+#bubble::after{content:"";position:absolute;right:-12px;top:50%;margin-top:-10px;border:10px solid transparent;border-left-color:#fffdf4;border-right:0}
+#bubble.shout::after{border-left-color:#ffe9e4}
+#bubble.up{transform:translate(-50%,-100%)}
+#bubble.up::after{right:auto;left:50%;top:auto;bottom:-12px;margin:0 0 0 -10px;border:10px solid transparent;border-top-color:#fffdf4;border-bottom:0}
+#bubble.shout{background:#ffe9e4;color:#a3170a;font-size:25px;animation:jit .12s infinite}
+@keyframes jit{50%{margin-left:2px;margin-top:-1px}}
+</style>
+<div id="bubble" hidden></div>
+
+<style>
+#queue{position:fixed;right:16px;top:76px;bottom:16px;width:330px;padding:12px;display:flex;flex-direction:column;gap:8px}
+#queue h2{margin:0 0 2px;font:30px/1 var(--hand);color:var(--yellow)}
+#queue h2 small{display:block;font:13px/1.4 var(--ui);color:var(--dim);margin-top:2px}
+#cards{display:flex;flex-direction:column;gap:8px;overflow-y:auto;padding-right:2px}
+.card{display:grid;grid-template-columns:44px 1fr auto;gap:10px;align-items:center;padding:10px;border-radius:12px;background:var(--board2);border:1px solid #3a5047;transition:border-color .2s}
+.card.crit{border-color:var(--red);box-shadow:0 0 14px rgba(232,69,44,.25)}
+.card.active{border-color:var(--yellow)}
+.glyph{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font:700 18px var(--ui);color:#1b2a24}
+.cname{font-weight:600;font-size:15px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cmeta{font-size:13px;color:var(--dim);white-space:nowrap}
+.cmeta b{color:var(--chalk);font-weight:600}
+.cmeta b.urgent{color:var(--red)}
+.cbar{height:6px;border-radius:4px;background:#0f1914;margin-top:6px;overflow:hidden}
+.cbar i{display:block;height:100%;background:var(--chalk);transition:width .3s}
+.cside{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.chip{font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;color:#1b2a24;white-space:nowrap}
+.empty{color:var(--dim);font-size:14px;padding:16px;text-align:center;border:2px dashed #3a5047;border-radius:12px}
+</style>
+<aside id="queue" class="slate" hidden aria-label="Assignments">
+  <h2>Assignments <small>ranked by fuzzy priority</small></h2>
+  <div id="cards"></div>
+</aside>
+
+<style>
+#game{position:fixed;left:16px;bottom:16px;width:min(600px,calc(100% - 380px));max-height:calc(100% - 200px);overflow:auto;padding:14px 16px 16px}
+#game.shake{animation:shk .3s}
+@keyframes shk{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+.gh{display:grid;grid-template-columns:44px 1fr auto;gap:10px;align-items:center;margin-bottom:10px}
+.gh .stage{font:24px/1 var(--hand);color:var(--yellow)}
+.gh .gname{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gprog{height:10px;border-radius:6px;background:#0f1914;overflow:hidden;margin-bottom:12px}
+.gprog i{display:block;height:100%;background:var(--yellow);transition:width .3s}
+.mg-hint{margin:0 0 10px;color:var(--dim);font-size:15px}
+.mq{font:600 30px/1.2 var(--ui);margin:6px 0 12px;font-variant-numeric:tabular-nums}
+.rowf{display:flex;gap:8px;flex-wrap:wrap}
+.rowf input{flex:1;min-width:140px}
+.typer{font:20px/1.5 ui-monospace,Menlo,Consolas,monospace;background:#13201b;border-radius:10px;padding:10px 12px;margin-bottom:8px;word-break:break-word}
+.typer .ok{color:var(--teal)} .typer .bad{color:#fff;background:var(--red);border-radius:2px} .typer .cur{border-bottom:3px solid var(--yellow)} .typer .todo{color:#7f9288}
+.code-out{min-height:44px;font:15px/1.6 ui-monospace,Menlo,Consolas,monospace;background:#13201b;border-radius:10px;padding:8px 12px;margin-bottom:8px;white-space:pre}
+.code-out:empty::before{content:"Click the lines in the right order...";color:#7f9288;font-family:var(--ui)}
+.pool{display:flex;flex-direction:column;gap:6px}
+.pool button{text-align:left;font:14px ui-monospace,Menlo,Consolas,monospace;white-space:pre;background:#2a4136;color:var(--chalk);border:1px solid #4c6358;border-radius:8px;padding:8px 10px;min-height:40px;cursor:pointer;overflow-x:auto}
+.pool button:hover{border-color:var(--yellow)}
+.pool button.wrong{background:var(--red)}
+.plot{width:100%;height:150px;display:block;border-radius:10px;background:#0f1914;cursor:crosshair}
+.arrows{display:flex;gap:8px;justify-content:center;margin:10px 0}
+.arrows button{width:64px;height:64px;font:700 28px var(--ui);border-radius:14px;border:2px solid #4c6358;background:#2a4136;color:var(--chalk);cursor:pointer;transition:background .1s,transform .1s}
+.arrows button.lit{background:var(--yellow);color:#1b2a24;transform:scale(1.08)}
+.seqmsg{text-align:center;font:24px var(--hand);color:var(--yellow);min-height:30px}
+.term{background:#0b0f0d;border-radius:10px;padding:10px 12px;font:15px/1.5 ui-monospace,Menlo,Consolas,monospace;color:#c8f0c0}
+.term .tout div{white-space:pre-wrap;word-break:break-all}
+.term .err{color:#ff8f80}
+.tline{display:flex;gap:8px;align-items:center}
+.tline input{flex:1;background:transparent;border:0;color:#c8f0c0;font:15px ui-monospace,Menlo,Consolas,monospace;padding:4px 0;min-height:36px}
+.meter{height:22px;border-radius:12px;background:#0f1914;overflow:hidden;margin:10px 0}
+.meter i{display:block;height:100%;width:0;background:repeating-linear-gradient(45deg,var(--chalk) 0 10px,#d9d6c8 10px 20px)}
+.aim{position:relative;height:46px;border-radius:12px;background:#0f1914;margin:12px 0;overflow:hidden}
+.aim .zone{position:absolute;top:0;bottom:0;background:rgba(79,193,198,.35);border-left:2px solid var(--teal);border-right:2px solid var(--teal)}
+.aim .zone::after{content:"lecturer's hand";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:12px;color:var(--teal);white-space:nowrap}
+.aim .mark{position:absolute;top:4px;bottom:4px;width:10px;margin-left:-5px;border-radius:5px;background:var(--yellow)}
+.gfoot{display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-size:13px;color:var(--dim);gap:10px;flex-wrap:wrap}
+code{font-family:ui-monospace,Menlo,Consolas,monospace;background:#13201b;padding:1px 6px;border-radius:6px;color:var(--yellow)}
+</style>
+<section id="game" class="slate" hidden aria-live="polite">
+  <div class="gh"><div class="glyph" id="gGlyph"></div><div><div class="stage" id="gStage"></div><div class="gname" id="gName"></div></div><div class="num" id="gDue"></div></div>
+  <div class="gprog"><i id="gProg"></i></div>
+  <div id="gBody"></div>
+  <div class="gfoot"><span id="gTip"></span><button class="btn ghost sm" id="gLeave">Leave (Esc)</button></div>
+</section>
+
+<style>
+.over{position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:radial-gradient(ellipse at center,rgba(16,25,21,.35),rgba(16,25,21,.85))}
+.panel{width:min(640px,100%);max-height:calc(100% - 20px);overflow:auto;padding:24px 26px}
+.panel h1{margin:0;font:clamp(44px,8vw,72px)/1 var(--hand);color:var(--chalk);text-shadow:0 0 18px rgba(255,255,255,.12)}
+.panel h1 span{color:var(--red)}
+.panel .lede{font-size:17px;color:var(--dim);margin:8px 0 16px}
+.types{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin:0 0 16px}
+.types div{display:grid;grid-template-columns:36px 1fr;gap:8px;align-items:center;font-size:13px;color:var(--dim);background:var(--board2);padding:8px;border-radius:10px}
+.types div b{display:block;color:var(--chalk);font-size:14px}
+.types .glyph{width:36px;height:36px;font-size:15px;border-radius:9px}
+.diffs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.diffs .btn{flex:1}
+.small{font-size:13px;color:var(--dim)}
+.grade{font:120px/1 var(--hand);color:var(--yellow);text-align:center}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:12px 0 16px}
+.stats div{background:var(--board2);border-radius:10px;padding:10px;text-align:center;font-size:13px;color:var(--dim)}
+.stats b{display:block;font-size:24px;color:var(--chalk)}
+.verdict{font:26px/1.2 var(--hand);text-align:center;margin:0 0 16px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,30px);opacity:0;padding:10px 16px;border-radius:12px;background:var(--chalk);color:#1b2a24;font-weight:600;transition:.25s;pointer-events:none;z-index:5;max-width:calc(100% - 32px);text-align:center}
+#toast.show{transform:translate(-50%,0);opacity:1}
+#flash{position:fixed;inset:0;background:var(--red);opacity:0;pointer-events:none;transition:opacity .5s}
+#nogl{position:fixed;inset:0;display:grid;place-items:center;text-align:center;padding:24px}
+@media (max-width:900px){
+  #queue{left:8px;right:8px;top:auto;bottom:8px;width:auto;height:168px;padding:8px}
+  #queue h2{font-size:22px}
+  #cards{flex-direction:row;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory}
+  .card{min-width:270px;scroll-snap-align:start}
+  #game{left:8px;right:8px;bottom:8px;width:auto;max-height:62%}
+  body.ingame #queue{display:none}
+  #fury{left:auto;right:8px;transform:none;width:min(300px,calc(100% - 200px));top:8px}
+  #fury .mus,#fury .why{display:none}
+  #hud{left:8px;top:8px;width:170px;padding:8px 10px}
+  #hud .day{font-size:22px}
+  #hudBtns{top:auto;right:8px;bottom:184px}
+  body.ingame #hudBtns{display:none!important}
+  #bubble{max-width:220px;font-size:19px}
+}
+</style>
+<div id="menu" class="over">
+  <div class="panel slate">
+    <h1>Deadline <span>Fury</span></h1>
+    <p class="lede">Dr. Fuzzworth is waiting behind his desk. The more critical your assignments get, the angrier he gets. His fury is computed live by the 81-rule Mamdani fuzzy engine from StudyFirst.</p>
+    <div class="diffs">
+      <button class="btn" data-d="chill">Chill week</button>
+      <button class="btn y" data-d="normal">Normal semester</button>
+      <button class="btn" data-d="finals">Finals week</button>
+    </div>
+    <div class="types" id="typeList"></div>
+    <p class="small">Click an assignment's <b>Work</b> button and play its mini-game to add progress. At 100% it needs its own hand-in. Three late submissions and you're on academic probation. Survive 14 days.</p>
+    <p class="small" id="best"></p>
+  </div>
+</div>
+<div id="pause" class="over" hidden><div class="panel slate" style="text-align:center"><h1>Paused</h1><p class="lede">Dr. Fuzzworth is drumming his fingers on the desk.</p><button class="btn y" id="bResume">Resume (P)</button></div></div>
+<div id="end" class="over" hidden><div class="panel slate">
+  <h1 id="eTitle">Semester over</h1>
+  <div class="grade" id="eGrade">A</div>
+  <p class="verdict" id="eVerdict"></p>
+  <div class="stats" id="eStats"></div>
+  <div class="diffs"><button class="btn y" id="bAgain">Play again</button><button class="btn ghost" id="bMenu">Change difficulty</button></div>
+</div></div>
+<div id="toast"></div>
+<div id="flash"></div>
+<div id="nogl" hidden><div class="panel slate"><h1>No 3D here</h1><p class="lede">This browser couldn't start WebGL, which the office scene needs. Try a recent Chrome, Edge, Firefox or Safari.</p></div></div>
+
+<script>
+{
+/* ================================================================
+   0. HELPERS
+   ================================================================ */
+const $ = s => document.querySelector(s);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const rnd = (a, b) => a + Math.random() * (b - a);
+const ri = (a, b) => Math.floor(rnd(a, b + 1));
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const shuffle = a => { const b = a.slice(); for (let i = b.length - 1; i > 0; i--){ const j = ri(0, i); [b[i], b[j]] = [b[j], b[i]]; } return b; };
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+
+/* ================================================================
+   1. FUZZY ENGINE (same variables and 81 rules as StudyFirst)
+   ================================================================ */
+const INPUTS = {
+  deadline:{min:0,max:14,label:'Deadline',unit:' d',terms:{Imminent:{mf:'trap',p:[0,0,1.0,2.5]},Soon:{mf:'tri',p:[1.5,4.0,7.0]},Distant:{mf:'trap',p:[5.5,9.0,14,14]}}},
+  weightage:{min:0,max:50,label:'Weightage',unit:'%',terms:{Minor:{mf:'trap',p:[0,0,5,12]},Moderate:{mf:'tri',p:[8,18,28]},Major:{mf:'trap',p:[22,32,50,50]}}},
+  progress:{min:0,max:100,label:'Progress',unit:'%',terms:{BarelyStarted:{mf:'trap',p:[0,0,20,40],label:'Barely Started'},Halfway:{mf:'tri',p:[30,55,75]},NearlyDone:{mf:'trap',p:[65,85,100,100],label:'Nearly Done'}}},
+  difficulty:{min:1,max:10,label:'Difficulty',unit:'',terms:{Straightforward:{mf:'trap',p:[1,1,3,4.5]},Challenging:{mf:'tri',p:[3.5,5.5,7.5]},Complex:{mf:'trap',p:[6.5,8.5,10,10]}}}
+};
+const OUTPUTS = {
+  priorityScore:{min:0,max:100,terms:{LowPriority:{mf:'trap',p:[0,0,20,35],label:'Low'},ModeratePriority:{mf:'tri',p:[25,45,60],label:'Moderate'},HighPriority:{mf:'tri',p:[50,70,85],label:'High'},Critical:{mf:'trap',p:[75,90,100,100],label:'Critical'}}},
+  studyBlock:{min:0.5,max:6,terms:{ShortBurst:{mf:'trap',p:[0.5,0.5,1.0,1.8]},StandardSession:{mf:'tri',p:[1.2,2.2,3.2]},DeepWorkSprint:{mf:'tri',p:[2.8,4.0,5.0]},AllOutCrunch:{mf:'trap',p:[4.5,5.5,6.0,6.0]}}},
+  strategyMode:{min:0,max:100,terms:{LightPrep:{mf:'trap',p:[0,0,25,40]},SteadyMilestone:{mf:'tri',p:[30,50,70]},QuickFinish:{mf:'tri',p:[60,75,88]},EmergencyTriage:{mf:'trap',p:[80,92,100,100]}}},
+  lateRisk:{min:0,max:100,terms:{Safe:{mf:'trap',p:[0,0,20,35]},WatchClosely:{mf:'tri',p:[25,45,65]},DangerZone:{mf:'tri',p:[55,75,88]},ImminentMiss:{mf:'trap',p:[80,92,100,100]}}}
+};
+const PR={L:'LowPriority',M:'ModeratePriority',H:'HighPriority',C:'Critical'};
+const SB={S:'ShortBurst',T:'StandardSession',D:'DeepWorkSprint',A:'AllOutCrunch'};
+const SM={L:'LightPrep',S:'SteadyMilestone',Q:'QuickFinish',E:'EmergencyTriage'};
+const LR={S:'Safe',W:'WatchClosely',D:'DangerZone',M:'ImminentMiss'};
+function R(group, ant, code, why){ const [p,b,s,r] = code.split(' '); return { group, if:ant, then:{priorityScore:PR[p],studyBlock:SB[b],strategyMode:SM[s],lateRisk:LR[r]}, why }; }
+const FUZZY_RULES = [
+  // ---- Group A: Imminent deadline (27 rules)
+  R('A',{deadline:'Imminent',weightage:'Major',progress:'BarelyStarted',difficulty:'Complex'},'C A E M','Imminent · Major · Barely started · Complex.'),
+  R('A',{deadline:'Imminent',weightage:'Major',progress:'BarelyStarted',difficulty:'Challenging'},'C A E M','Imminent · Major · Barely started · Challenging.'),
+  R('A',{deadline:'Imminent',weightage:'Major',progress:'BarelyStarted',difficulty:'Straightforward'},'C D E D','Imminent · Major · Barely started · Straightforward.'),
+  R('A',{deadline:'Imminent',weightage:'Major',progress:'Halfway',difficulty:'Complex'},'C A E D','Imminent · Major · Halfway · Complex.'),
+  R('A',{deadline:'Imminent',weightage:'Major',progress:'Halfway',difficulty:'Challenging'},'C D E D','Imminent · Major · Halfway · Challenging.'),
+  R('A',{deadline:'Imminent',weightage:'Major',progress:'Halfway',difficulty:'Straightforward'},'H T E D','Imminent · Major · Halfway · Straightforward.'),
+  R('A',{deadline:'Imminent',weightage:'Major',progress:'NearlyDone',difficulty:'Complex'},'C D Q W','Imminent · Major · Nearly done · Complex.'),
+  R('A',{deadline:'Imminent',weightage:'Major',progress:'NearlyDone',difficulty:'Challenging'},'H S Q W','Imminent · Major · Nearly done · Challenging.'),
+  R('A',{deadline:'Imminent',weightage:'Major',progress:'NearlyDone',difficulty:'Straightforward'},'H S Q S','Imminent · Major · Nearly done · Straightforward.'),
+  R('A',{deadline:'Imminent',weightage:'Moderate',progress:'BarelyStarted',difficulty:'Complex'},'C A E M','Imminent · Moderate · Barely started · Complex.'),
+  R('A',{deadline:'Imminent',weightage:'Moderate',progress:'BarelyStarted',difficulty:'Challenging'},'C A E M','Imminent · Moderate · Barely started · Challenging.'),
+  R('A',{deadline:'Imminent',weightage:'Moderate',progress:'BarelyStarted',difficulty:'Straightforward'},'H T E D','Imminent · Moderate · Barely started · Straightforward.'),
+  R('A',{deadline:'Imminent',weightage:'Moderate',progress:'Halfway',difficulty:'Complex'},'C A E D','Imminent · Moderate · Halfway · Complex.'),
+  R('A',{deadline:'Imminent',weightage:'Moderate',progress:'Halfway',difficulty:'Challenging'},'H T E D','Imminent · Moderate · Halfway · Challenging.'),
+  R('A',{deadline:'Imminent',weightage:'Moderate',progress:'Halfway',difficulty:'Straightforward'},'H T E D','Imminent · Moderate · Halfway · Straightforward.'),
+  R('A',{deadline:'Imminent',weightage:'Moderate',progress:'NearlyDone',difficulty:'Complex'},'H T Q W','Imminent · Moderate · Nearly done · Complex.'),
+  R('A',{deadline:'Imminent',weightage:'Moderate',progress:'NearlyDone',difficulty:'Challenging'},'H S Q W','Imminent · Moderate · Nearly done · Challenging.'),
+  R('A',{deadline:'Imminent',weightage:'Moderate',progress:'NearlyDone',difficulty:'Straightforward'},'H S Q S','Imminent · Moderate · Nearly done · Straightforward. Quick win: finish today.'),
+  R('A',{deadline:'Imminent',weightage:'Minor',progress:'BarelyStarted',difficulty:'Complex'},'C A E M','Imminent · Minor · Barely started · Complex.'),
+  R('A',{deadline:'Imminent',weightage:'Minor',progress:'BarelyStarted',difficulty:'Challenging'},'H D E M','Imminent · Minor · Barely started · Challenging.'),
+  R('A',{deadline:'Imminent',weightage:'Minor',progress:'BarelyStarted',difficulty:'Straightforward'},'H T E D','Imminent · Minor · Barely started · Straightforward.'),
+  R('A',{deadline:'Imminent',weightage:'Minor',progress:'Halfway',difficulty:'Complex'},'H D E D','Imminent · Minor · Halfway · Complex.'),
+  R('A',{deadline:'Imminent',weightage:'Minor',progress:'Halfway',difficulty:'Challenging'},'H T E D','Imminent · Minor · Halfway · Challenging.'),
+  R('A',{deadline:'Imminent',weightage:'Minor',progress:'Halfway',difficulty:'Straightforward'},'M S Q D','Imminent · Minor · Halfway · Straightforward.'),
+  R('A',{deadline:'Imminent',weightage:'Minor',progress:'NearlyDone',difficulty:'Complex'},'H T Q W','Imminent · Minor · Nearly done · Complex.'),
+  R('A',{deadline:'Imminent',weightage:'Minor',progress:'NearlyDone',difficulty:'Challenging'},'H S Q W','Imminent · Minor · Nearly done · Challenging. Quick win: finish today.'),
+  R('A',{deadline:'Imminent',weightage:'Minor',progress:'NearlyDone',difficulty:'Straightforward'},'H S Q S','Imminent · Minor · Nearly done · Straightforward. Quick win: finish today.'),
+  // ---- Group B: Soon deadline (27 rules)
+  R('B',{deadline:'Soon',weightage:'Major',progress:'BarelyStarted',difficulty:'Complex'},'C D E D','Soon · Major · Barely started · Complex.'),
+  R('B',{deadline:'Soon',weightage:'Major',progress:'BarelyStarted',difficulty:'Challenging'},'H D S W','Soon · Major · Barely started · Challenging.'),
+  R('B',{deadline:'Soon',weightage:'Major',progress:'BarelyStarted',difficulty:'Straightforward'},'H T S W','Soon · Major · Barely started · Straightforward.'),
+  R('B',{deadline:'Soon',weightage:'Major',progress:'Halfway',difficulty:'Complex'},'H D S W','Soon · Major · Halfway · Complex.'),
+  R('B',{deadline:'Soon',weightage:'Major',progress:'Halfway',difficulty:'Challenging'},'H T S W','Soon · Major · Halfway · Challenging.'),
+  R('B',{deadline:'Soon',weightage:'Major',progress:'Halfway',difficulty:'Straightforward'},'M S S S','Soon · Major · Halfway · Straightforward.'),
+  R('B',{deadline:'Soon',weightage:'Major',progress:'NearlyDone',difficulty:'Complex'},'H T Q S','Soon · Major · Nearly done · Complex.'),
+  R('B',{deadline:'Soon',weightage:'Major',progress:'NearlyDone',difficulty:'Challenging'},'M S Q S','Soon · Major · Nearly done · Challenging.'),
+  R('B',{deadline:'Soon',weightage:'Major',progress:'NearlyDone',difficulty:'Straightforward'},'M S Q S','Soon · Major · Nearly done · Straightforward.'),
+  R('B',{deadline:'Soon',weightage:'Moderate',progress:'BarelyStarted',difficulty:'Complex'},'H D S D','Soon · Moderate · Barely started · Complex.'),
+  R('B',{deadline:'Soon',weightage:'Moderate',progress:'BarelyStarted',difficulty:'Challenging'},'H D S W','Soon · Moderate · Barely started · Challenging.'),
+  R('B',{deadline:'Soon',weightage:'Moderate',progress:'BarelyStarted',difficulty:'Straightforward'},'M T S W','Soon · Moderate · Barely started · Straightforward.'),
+  R('B',{deadline:'Soon',weightage:'Moderate',progress:'Halfway',difficulty:'Complex'},'H D S W','Soon · Moderate · Halfway · Complex.'),
+  R('B',{deadline:'Soon',weightage:'Moderate',progress:'Halfway',difficulty:'Challenging'},'M T S W','Soon · Moderate · Halfway · Challenging.'),
+  R('B',{deadline:'Soon',weightage:'Moderate',progress:'Halfway',difficulty:'Straightforward'},'M S S S','Soon · Moderate · Halfway · Straightforward.'),
+  R('B',{deadline:'Soon',weightage:'Moderate',progress:'NearlyDone',difficulty:'Complex'},'M T Q S','Soon · Moderate · Nearly done · Complex.'),
+  R('B',{deadline:'Soon',weightage:'Moderate',progress:'NearlyDone',difficulty:'Challenging'},'M S Q S','Soon · Moderate · Nearly done · Challenging.'),
+  R('B',{deadline:'Soon',weightage:'Moderate',progress:'NearlyDone',difficulty:'Straightforward'},'M S Q S','Soon · Moderate · Nearly done · Straightforward.'),
+  R('B',{deadline:'Soon',weightage:'Minor',progress:'BarelyStarted',difficulty:'Complex'},'H D S D','Soon · Minor · Barely started · Complex.'),
+  R('B',{deadline:'Soon',weightage:'Minor',progress:'BarelyStarted',difficulty:'Challenging'},'M T S W','Soon · Minor · Barely started · Challenging.'),
+  R('B',{deadline:'Soon',weightage:'Minor',progress:'BarelyStarted',difficulty:'Straightforward'},'M T S W','Soon · Minor · Barely started · Straightforward.'),
+  R('B',{deadline:'Soon',weightage:'Minor',progress:'Halfway',difficulty:'Complex'},'M T S W','Soon · Minor · Halfway · Complex.'),
+  R('B',{deadline:'Soon',weightage:'Minor',progress:'Halfway',difficulty:'Challenging'},'M T S W','Soon · Minor · Halfway · Challenging.'),
+  R('B',{deadline:'Soon',weightage:'Minor',progress:'Halfway',difficulty:'Straightforward'},'M S S S','Soon · Minor · Halfway · Straightforward.'),
+  R('B',{deadline:'Soon',weightage:'Minor',progress:'NearlyDone',difficulty:'Complex'},'M T Q S','Soon · Minor · Nearly done · Complex.'),
+  R('B',{deadline:'Soon',weightage:'Minor',progress:'NearlyDone',difficulty:'Challenging'},'M S Q S','Soon · Minor · Nearly done · Challenging.'),
+  R('B',{deadline:'Soon',weightage:'Minor',progress:'NearlyDone',difficulty:'Straightforward'},'L S Q S','Soon · Minor · Nearly done · Straightforward.'),
+  // ---- Group C: Distant deadline (27 rules)
+  R('C',{deadline:'Distant',weightage:'Major',progress:'BarelyStarted',difficulty:'Complex'},'M T S W','Distant · Major · Barely started · Complex.'),
+  R('C',{deadline:'Distant',weightage:'Major',progress:'BarelyStarted',difficulty:'Challenging'},'M T S W','Distant · Major · Barely started · Challenging.'),
+  R('C',{deadline:'Distant',weightage:'Major',progress:'BarelyStarted',difficulty:'Straightforward'},'M T S S','Distant · Major · Barely started · Straightforward.'),
+  R('C',{deadline:'Distant',weightage:'Major',progress:'Halfway',difficulty:'Complex'},'M T S S','Distant · Major · Halfway · Complex.'),
+  R('C',{deadline:'Distant',weightage:'Major',progress:'Halfway',difficulty:'Challenging'},'M T S S','Distant · Major · Halfway · Challenging.'),
+  R('C',{deadline:'Distant',weightage:'Major',progress:'Halfway',difficulty:'Straightforward'},'L S L S','Distant · Major · Halfway · Straightforward.'),
+  R('C',{deadline:'Distant',weightage:'Major',progress:'NearlyDone',difficulty:'Complex'},'M T Q S','Distant · Major · Nearly done · Complex.'),
+  R('C',{deadline:'Distant',weightage:'Major',progress:'NearlyDone',difficulty:'Challenging'},'L S Q S','Distant · Major · Nearly done · Challenging.'),
+  R('C',{deadline:'Distant',weightage:'Major',progress:'NearlyDone',difficulty:'Straightforward'},'L S Q S','Distant · Major · Nearly done · Straightforward.'),
+  R('C',{deadline:'Distant',weightage:'Moderate',progress:'BarelyStarted',difficulty:'Complex'},'M T S W','Distant · Moderate · Barely started · Complex.'),
+  R('C',{deadline:'Distant',weightage:'Moderate',progress:'BarelyStarted',difficulty:'Challenging'},'M T S W','Distant · Moderate · Barely started · Challenging.'),
+  R('C',{deadline:'Distant',weightage:'Moderate',progress:'BarelyStarted',difficulty:'Straightforward'},'L S L S','Distant · Moderate · Barely started · Straightforward.'),
+  R('C',{deadline:'Distant',weightage:'Moderate',progress:'Halfway',difficulty:'Complex'},'M T S S','Distant · Moderate · Halfway · Complex.'),
+  R('C',{deadline:'Distant',weightage:'Moderate',progress:'Halfway',difficulty:'Challenging'},'L S L S','Distant · Moderate · Halfway · Challenging.'),
+  R('C',{deadline:'Distant',weightage:'Moderate',progress:'Halfway',difficulty:'Straightforward'},'L S L S','Distant · Moderate · Halfway · Straightforward.'),
+  R('C',{deadline:'Distant',weightage:'Moderate',progress:'NearlyDone',difficulty:'Complex'},'L S Q S','Distant · Moderate · Nearly done · Complex.'),
+  R('C',{deadline:'Distant',weightage:'Moderate',progress:'NearlyDone',difficulty:'Challenging'},'L S Q S','Distant · Moderate · Nearly done · Challenging.'),
+  R('C',{deadline:'Distant',weightage:'Moderate',progress:'NearlyDone',difficulty:'Straightforward'},'L S Q S','Distant · Moderate · Nearly done · Straightforward.'),
+  R('C',{deadline:'Distant',weightage:'Minor',progress:'BarelyStarted',difficulty:'Complex'},'M T S W','Distant · Minor · Barely started · Complex.'),
+  R('C',{deadline:'Distant',weightage:'Minor',progress:'BarelyStarted',difficulty:'Challenging'},'L S L W','Distant · Minor · Barely started · Challenging.'),
+  R('C',{deadline:'Distant',weightage:'Minor',progress:'BarelyStarted',difficulty:'Straightforward'},'L S L S','Distant · Minor · Barely started · Straightforward.'),
+  R('C',{deadline:'Distant',weightage:'Minor',progress:'Halfway',difficulty:'Complex'},'L S L S','Distant · Minor · Halfway · Complex.'),
+  R('C',{deadline:'Distant',weightage:'Minor',progress:'Halfway',difficulty:'Challenging'},'L S L S','Distant · Minor · Halfway · Challenging.'),
+  R('C',{deadline:'Distant',weightage:'Minor',progress:'Halfway',difficulty:'Straightforward'},'L S L S','Distant · Minor · Halfway · Straightforward.'),
+  R('C',{deadline:'Distant',weightage:'Minor',progress:'NearlyDone',difficulty:'Complex'},'L S Q S','Distant · Minor · Nearly done · Complex.'),
+  R('C',{deadline:'Distant',weightage:'Minor',progress:'NearlyDone',difficulty:'Challenging'},'L S Q S','Distant · Minor · Nearly done · Challenging.'),
+  R('C',{deadline:'Distant',weightage:'Minor',progress:'NearlyDone',difficulty:'Straightforward'},'L S Q S','Distant · Minor · Nearly done · Straightforward.')
+].map((r, i) => ({ id:i + 1, ...r }));
+
+class MamdaniFuzzyEngine {
+  constructor(inputs, outputs, rules, N = 100){
+    this.inputs = inputs; this.outputs = outputs; this.rules = rules; this.N = N; this.grid = {}; this.samples = {};
+    for (const [k, v] of Object.entries(outputs)){
+      const dx = (v.max - v.min) / N, xs = new Float64Array(N);
+      for (let i = 0; i < N; i++) xs[i] = v.min + (i + 0.5) * dx;
+      this.grid[k] = xs; this.samples[k] = {};
+      for (const [t, d] of Object.entries(v.terms)){ const s = new Float64Array(N); for (let i = 0; i < N; i++) s[i] = this.mu(d, xs[i]); this.samples[k][t] = s; }
+    }
+  }
+  static trimf(x, [a, b, c]){ if (x < a || x > c) return 0; if (x === b) return 1; if (x < b) return a === b ? 1 : (x - a) / (b - a); return c === b ? 1 : (c - x) / (c - b); }
+  static trapmf(x, [a, b, c, d]){ if (x < a || x > d) return 0; if (x >= b && x <= c) return 1; if (x < b) return a === b ? 1 : (x - a) / (b - a); return d === c ? 1 : (d - x) / (d - c); }
+  mu(d, x){ return d.mf === 'tri' ? MamdaniFuzzyEngine.trimf(x, d.p) : MamdaniFuzzyEngine.trapmf(x, d.p); }
+  fuzzify(c){ const o = {}; for (const [k, v] of Object.entries(this.inputs)){ o[k] = {}; for (const [t, d] of Object.entries(v.terms)) o[k][t] = this.mu(d, clamp(c[k], v.min, v.max)); } return o; }
+  fire(fz){ return this.rules.map(rule => { let a = 1; for (const k in rule.if) a = Math.min(a, fz[k][rule.if[k]]); return { rule, alpha:a }; }); }
+  aggregate(firings, k){ const agg = new Float64Array(this.N), S = this.samples[k]; for (const f of firings){ if (f.alpha <= 0) continue; const s = S[f.rule.then[k]]; for (let i = 0; i < this.N; i++){ const c = Math.min(f.alpha, s[i]); if (c > agg[i]) agg[i] = c; } } return agg; }
+  centroid(xs, agg, fb){ let n = 0, d = 0; for (let i = 0; i < xs.length; i++){ n += xs[i] * agg[i]; d += agg[i]; } return d > 0 ? n / d : fb; }
+  evaluate(c){ const fz = this.fuzzify(c), firings = this.fire(fz), out = {};
+    for (const [k, v] of Object.entries(this.outputs)){ const agg = this.aggregate(firings, k); out[k] = { xs:this.grid[k], agg, crisp:this.centroid(this.grid[k], agg, (v.min + v.max) / 2) }; }
+    return { fz, firings, out }; }
+  priority(c){ return this.evaluate(c).out.priorityScore.crisp; }
+}
+const engine = new MamdaniFuzzyEngine(INPUTS, OUTPUTS, FUZZY_RULES, 100);
+const termAt = (outKey, x) => { let best = null, m = -1; for (const [t, d] of Object.entries(OUTPUTS[outKey].terms)){ const v = engine.mu(d, x); if (v > m){ m = v; best = t; } } return best; };
+const FURY = { Calm:{mf:'trap',p:[0,0,15,30]}, Annoyed:{mf:'tri',p:[20,38,55]}, Angry:{mf:'tri',p:[45,65,82]}, Furious:{mf:'trap',p:[72,88,100,100]} };
+const furyMus = f => Object.fromEntries(Object.entries(FURY).map(([k, d]) => [k, engine.mu(d, f)]));
+const furyLevel = f => { const m = furyMus(f); return Object.keys(m).reduce((a, b) => m[b] > m[a] ? b : a); };
+
+/* ================================================================
+   2. MINIMAL WEBGL RENDERER (toon shading, scene graph)
+   ================================================================ */
+const cv = $('#gl');
+const gl = cv.getContext('webgl', { antialias:true }) || cv.getContext('experimental-webgl');
+if (!gl){ $('#nogl').hidden = false; $('#menu').hidden = true; throw new Error('WebGL unavailable'); }
+const VS = `attribute vec3 aP;attribute vec3 aN;attribute vec2 aU;uniform mat4 uM,uVP;uniform mat3 uNM;varying vec3 vN,vW;varying vec2 vU;
+void main(){vec4 w=uM*vec4(aP,1.);vW=w.xyz;vN=uNM*aN;vU=aU;gl_Position=uVP*w;}`;
+const FS = `precision mediump float;uniform vec3 uC,uE,uL,uCam,uFog;uniform float uA,uUT;uniform sampler2D uT;varying vec3 vN,vW;varying vec2 vU;
+void main(){vec3 n=normalize(vN);vec3 v=normalize(uCam-vW);if(dot(n,v)<0.)n=-n;
+float d=max(dot(n,normalize(uL)),0.);float t=smoothstep(.02,.12,d)*.55+smoothstep(.45,.55,d)*.3;
+vec3 base=uC;if(uUT>.5)base*=texture2D(uT,vU).rgb;
+vec3 col=base*(.32+.12*n.y+t*.78)*vec3(1.,.97,.92)+uE;
+col+=pow(1.-max(dot(n,v),0.),3.)*.18*vec3(1.,.92,.8);
+float f=clamp((length(uCam-vW)-3.5)/6.,0.,1.);col=mix(col,uFog,f*.45);
+gl_FragColor=vec4(col,uA);}`;
+function sh(type, src){ const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
+const prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog); gl.useProgram(prog);
+const A = { P:gl.getAttribLocation(prog, 'aP'), N:gl.getAttribLocation(prog, 'aN'), U:gl.getAttribLocation(prog, 'aU') };
+const U = {}; for (const n of ['uM','uVP','uNM','uC','uE','uL','uCam','uFog','uA','uUT','uT']) U[n] = gl.getUniformLocation(prog, n);
+gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.clearColor(.06, .09, .08, 1);
+gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+function mk(P, N, Uv, I){
+  const b = a => { const x = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, x); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(a), gl.STATIC_DRAW); return x; };
+  const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(I), gl.STATIC_DRAW);
+  return { p:b(P), n:b(N), u:b(Uv), i:ib, c:I.length };
+}
+function boxMesh(){ const P = [], N = [], Uv = [], I = [];
+  const F = [[0,0,1,1,0,0,0,1,0],[0,0,-1,-1,0,0,0,1,0],[1,0,0,0,0,-1,0,1,0],[-1,0,0,0,0,1,0,1,0],[0,1,0,1,0,0,0,0,-1],[0,-1,0,1,0,0,0,0,1]];
+  for (const f of F){ const b = P.length / 3;
+    for (const [a, c] of [[-1,-1],[1,-1],[1,1],[-1,1]]){ for (let k = 0; k < 3; k++) P.push(.5 * (f[k] + a * f[3 + k] + c * f[6 + k])); N.push(f[0], f[1], f[2]); Uv.push((a + 1) / 2, (c + 1) / 2); }
+    I.push(b, b + 1, b + 2, b, b + 2, b + 3); }
+  return mk(P, N, Uv, I); }
+function sphereMesh(sg = 28, rg = 18){ const P = [], N = [], Uv = [], I = [];
+  for (let r = 0; r <= rg; r++){ const th = r / rg * Math.PI; for (let s = 0; s <= sg; s++){ const ph = s / sg * Math.PI * 2;
+    const x = Math.sin(th) * Math.sin(ph), y = Math.cos(th), z = Math.sin(th) * Math.cos(ph); P.push(x * .5, y * .5, z * .5); N.push(x, y, z); Uv.push(s / sg, r / rg); } }
+  for (let r = 0; r < rg; r++) for (let s = 0; s < sg; s++){ const a = r * (sg + 1) + s, b = a + sg + 1; I.push(a, b, a + 1, b, b + 1, a + 1); }
+  return mk(P, N, Uv, I); }
+function cylMesh(sg = 28){ const P = [], N = [], Uv = [], I = [];
+  for (let s = 0; s <= sg; s++){ const a = s / sg * Math.PI * 2, x = Math.sin(a), z = Math.cos(a); P.push(x * .5, -.5, z * .5, x * .5, .5, z * .5); N.push(x, 0, z, x, 0, z); Uv.push(s / sg, 0, s / sg, 1); }
+  for (let s = 0; s < sg; s++){ const a = s * 2; I.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  for (const y of [-.5, .5]){ const c = P.length / 3; P.push(0, y, 0); N.push(0, Math.sign(y), 0); Uv.push(.5, .5);
+    for (let s = 0; s <= sg; s++){ const a = s / sg * Math.PI * 2; P.push(Math.sin(a) * .5, y, Math.cos(a) * .5); N.push(0, Math.sign(y), 0); Uv.push(.5 + Math.sin(a) * .5, .5 + Math.cos(a) * .5); }
+    for (let s = 0; s < sg; s++) I.push(c, c + 1 + s, c + 2 + s); }
+  return mk(P, N, Uv, I); }
+function planeMesh(){ return mk([-.5,-.5,0, .5,-.5,0, .5,.5,0, -.5,.5,0], [0,0,1,0,0,1,0,0,1,0,0,1], [0,0,1,0,1,1,0,1], [0,1,2,0,2,3]); }
+const MB = boxMesh(), MS = sphereMesh(), MC = cylMesh(), MP = planeMesh();
+
+/* mat4 (column-major) */
+function mul(a, b){ const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++){ let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; }
+function compose(p, r, s){
+  const [cx, cy, cz] = r.map(Math.cos), [sx, sy, sz] = r.map(Math.sin);
+  // R = Ry * Rx * Rz
+  const m00 = cy * cz + sy * sx * sz, m01 = -cy * sz + sy * sx * cz, m02 = sy * cx;
+  const m10 = cx * sz, m11 = cx * cz, m12 = -sx;
+  const m20 = -sy * cz + cy * sx * sz, m21 = sy * sz + cy * sx * cz, m22 = cy * cx;
+  return new Float32Array([m00 * s[0], m10 * s[0], m20 * s[0], 0, m01 * s[1], m11 * s[1], m21 * s[1], 0, m02 * s[2], m12 * s[2], m22 * s[2], 0, p[0], p[1], p[2], 1]);
+}
+function persp(f, a, n, fa){ const t = 1 / Math.tan(f / 2); return new Float32Array([t / a,0,0,0, 0,t,0,0, 0,0,(fa + n) / (n - fa),-1, 0,0,2 * fa * n / (n - fa),0]); }
+const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const norm = a => { const l = Math.hypot(...a) || 1; return a.map(x => x / l); }, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+function lookAt(e, t, u){ const z = norm(sub3(e, t)), x = norm(cross(u, z)), y = cross(z, x); return new Float32Array([x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0, -dot(x, e),-dot(y, e),-dot(z, e),1]); }
+function normalMat(m){ const a0 = [m[0], m[1], m[2]], a1 = [m[4], m[5], m[6]], a2 = [m[8], m[9], m[10]]; return new Float32Array([...cross(a1, a2), ...cross(a2, a0), ...cross(a0, a1)]); }
+
+class Node {
+  constructor(mesh, color){ this.m = mesh; this.c = color || [1, 1, 1]; this.p = [0, 0, 0]; this.r = [0, 0, 0]; this.s = [1, 1, 1]; this.ch = []; this.v = true; this.e = [0, 0, 0]; this.a = 1; this.tex = null; this.wm = null; }
+}
+const root = new Node(null);
+function add(parent, mesh, color, p, s, r, extra){ const n = new Node(mesh, color); n.p = p || [0, 0, 0]; n.s = s || [1, 1, 1]; n.r = r || [0, 0, 0]; if (extra) Object.assign(n, extra); parent.ch.push(n); return n; }
+const grp = (parent, p, r) => add(parent, null, null, p, [1, 1, 1], r);
+
+function makeTex(canvas){ const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; }
+function updTex(t, canvas){ gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas); }
+
+let transparent = [];
+function bindMesh(m){
+  gl.bindBuffer(gl.ARRAY_BUFFER, m.p); gl.enableVertexAttribArray(A.P); gl.vertexAttribPointer(A.P, 3, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, m.n); gl.enableVertexAttribArray(A.N); gl.vertexAttribPointer(A.N, 3, gl.FLOAT, false, 0, 0);
+  if (A.U >= 0){ gl.bindBuffer(gl.ARRAY_BUFFER, m.u); gl.enableVertexAttribArray(A.U); gl.vertexAttribPointer(A.U, 2, gl.FLOAT, false, 0, 0); }
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.i);
+}
+function drawNode(n){
+  gl.uniformMatrix4fv(U.uM, false, n.wm); gl.uniformMatrix3fv(U.uNM, false, normalMat(n.wm));
+  gl.uniform3fv(U.uC, n.c); gl.uniform3fv(U.uE, n.e); gl.uniform1f(U.uA, n.a);
+  if (n.tex){ gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, n.tex); gl.uniform1i(U.uT, 0); gl.uniform1f(U.uUT, 1); } else gl.uniform1f(U.uUT, 0);
+  bindMesh(n.m); gl.drawElements(gl.TRIANGLES, n.m.c, gl.UNSIGNED_SHORT, 0);
+}
+function walk(n, pm){
+  if (!n.v) return;
+  n.wm = pm ? mul(pm, compose(n.p, n.r, n.s)) : compose(n.p, n.r, n.s);
+  if (n.m){ if (n.a < 1) transparent.push(n); else drawNode(n); }
+  for (const c of n.ch) walk(c, n.wm);
+}
+
+/* ================================================================
+   3. THE OFFICE
+   ================================================================ */
+const C = { wall:[.82,.74,.6], wall2:[.74,.66,.53], floor:[.42,.28,.18], board:[.13,.22,.18], frame:[.55,.35,.2], desk:[.5,.31,.18], deskD:[.4,.24,.13],
+  skin:[.96,.78,.64], blazer:[.46,.33,.24], shirt:[.93,.93,.9], tie:[.72,.12,.12], hair:[.82,.82,.84], dark:[.12,.1,.1], white:[.98,.98,.96], paper:[.97,.96,.92] };
+// room
+add(root, MB, C.floor, [0, -.05, -.5], [8, .1, 7]);
+add(root, MB, C.wall, [0, 1.7, -2.7], [8, 3.6, .1]);
+add(root, MB, C.wall2, [-3.3, 1.7, -.5], [.1, 3.6, 7]);
+add(root, MB, C.wall2, [3.3, 1.7, -.5], [.1, 3.6, 7]);
+add(root, MB, [.9, .88, .84], [0, 3.45, -.5], [8, .1, 7]);
+add(root, MB, [.36, .24, .15], [0, .08, -2.62], [8, .16, .06]);
+// chalkboard
+const boardCv = document.createElement('canvas'); boardCv.width = 1024; boardCv.height = 448; const bctx = boardCv.getContext('2d');
+add(root, MB, C.frame, [0, 1.78, -2.62], [3.6, 1.62, .06]);
+const board = add(root, MP, [1, 1, 1], [0, 1.78, -2.585], [3.42, 1.46, 1]);
+board.tex = makeTex(boardCv);
+add(root, MB, C.frame, [0, 1.02, -2.52], [3.4, .05, .16]);
+add(root, MB, C.white, [-.9, 1.06, -2.5], [.1, .025, .025]);
+add(root, MB, [.95, .85, .35], [-.75, 1.06, -2.5], [.08, .025, .025]);
+// wall clock (game time)
+const clock = grp(root, [-2.45, 2.05, -2.6]);
+add(clock, MC, C.dark, [0, 0, .02], [.46, .04, .46], [Math.PI / 2, 0, 0]);
+add(clock, MC, C.white, [0, 0, .045], [.41, .02, .41], [Math.PI / 2, 0, 0]);
+const hourH = grp(clock, [0, 0, .06]), minH = grp(clock, [0, 0, .065]);
+add(hourH, MB, C.dark, [0, .06, 0], [.025, .12, .01]);
+add(minH, MB, [.75, .15, .1], [0, .085, 0], [.015, .17, .01]);
+// bookshelf
+const shelf = grp(root, [2.6, 0, -2.2]);
+add(shelf, MB, C.deskD, [0, 1.1, 0], [1.0, 2.2, .45]);
+const bookCols = [[.62,.18,.16],[.18,.36,.55],[.86,.68,.24],[.3,.45,.3],[.5,.26,.5],[.85,.45,.2],[.2,.5,.55]];
+for (let s = 0; s < 4; s++){ add(shelf, MB, C.desk, [0, .25 + s * .52, .05], [.92, .04, .4]);
+  let x = -.4; while (x < .38){ const w = rnd(.05, .09), h = rnd(.28, .42); add(shelf, MB, pick(bookCols), [x + w / 2, .27 + s * .52 + h / 2, .07], [w, h, .3]); x += w + .008; } }
+// window light panel on left wall
+add(root, MB, [.95, .93, .82], [-3.24, 1.9, -.8], [.04, 1.3, 1.6], null, { e:[.35, .34, .28] });
+add(root, MB, C.frame, [-3.22, 1.9, -.8], [.05, 1.36, .05]);
+add(root, MB, C.frame, [-3.22, 1.9, -.8], [.05, .05, 1.66]);
+
+/* ---- the desk ---- */
+add(root, MB, C.desk, [0, .76, -.55], [2.4, .07, 1.0]);
+add(root, MB, C.deskD, [0, .38, -.08], [2.3, .72, .06]);
+add(root, MB, C.deskD, [-1.12, .38, -.55], [.06, .72, .9]);
+add(root, MB, C.deskD, [1.12, .38, -.55], [.06, .72, .9]);
+const plateCv = document.createElement('canvas'); plateCv.width = 512; plateCv.height = 96; const pctx = plateCv.getContext('2d');
+add(root, MB, [.2, .14, .1], [0, .84, -.18], [.56, .1, .06], [-.25, 0, 0]);
+const plate = add(root, MP, [1, 1, 1], [0, .845, -.146], [.52, .088, 1], [-.25, 0, 0]);
+plate.tex = makeTex(plateCv);
+const mug = grp(root, [.78, .8, -.42]);
+add(mug, MC, [.86, .3, .22], [0, .055, 0], [.09, .11, .09]);
+add(mug, MC, [.25, .14, .08], [0, .108, 0], [.075, .005, .075]);
+add(mug, MB, [.86, .3, .22], [.055, .055, 0], [.025, .06, .015]);
+add(root, MB, [.55, .57, .6], [.35, .79, -.62], [.42, .025, .3], [0, -.2, 0]);
+add(root, MC, [.8, .1, .1], [.05, .79, -.3], [.012, .16, .012], [0, 0, Math.PI / 2 - .3]);
+const todo = grp(root, [-.78, .795, -.5]), donePile = grp(root, [-.32, .795, -.62]);
+const todoSheets = [], doneSheets = [];
+for (let i = 0; i < 12; i++){ todoSheets.push(add(todo, MB, C.paper, [rnd(-.01, .01), i * .022, rnd(-.01, .01)], [.3, .02, .4], [0, rnd(-.12, .12), 0])); }
+for (let i = 0; i < 20; i++){ doneSheets.push(add(donePile, MB, [.9, .96, .9], [rnd(-.008, .008), i * .016, 0], [.28, .014, .38], [0, rnd(-.08, .08), 0])); }
+const fly = add(root, MB, C.paper, [0, 0, 0], [.28, .01, .38]); fly.v = false;
+
+/* ---- Dr. Fuzzworth ---- */
+const L = {};
+L.root = grp(root, [0, 0, -1.32]);
+L.chest = grp(L.root, [0, .82, 0]);
+L.body = add(L.chest, MS, C.blazer, [0, .3, 0], [.56, .86, .36]);
+add(L.chest, MB, C.shirt, [0, .5, .16], [.12, .26, .02], [-.12, 0, 0]);
+L.tie = add(L.chest, MB, C.tie, [0, .47, .175], [.045, .24, .015], [-.12, 0, 0]);
+add(L.chest, MC, C.skin, [0, .72, 0], [.12, .14, .12]);
+L.head = grp(L.chest, [0, .9, .01]);
+L.skin = [];
+L.skin.push(add(L.head, MS, C.skin, [0, 0, 0], [.31, .35, .3]));
+L.skin.push(add(L.head, MS, C.skin, [-.152, -.01, 0], [.05, .08, .05]));
+L.skin.push(add(L.head, MS, C.skin, [.152, -.01, 0], [.05, .08, .05]));
+add(L.head, MS, C.hair, [0, .07, -.035], [.33, .27, .3]);
+add(L.head, MS, C.hair, [-.15, .03, -.04], [.12, .14, .14]);
+add(L.head, MS, C.hair, [.15, .03, -.04], [.12, .14, .14]);
+L.skin.push(add(L.head, MS, [.93, .68, .55], [0, -.02, .155], [.06, .07, .06]));
+L.eyes = [];
+for (const sx of [-1, 1]){
+  const eye = grp(L.head, [sx * .058, .028, .128]);
+  add(eye, MS, C.white, [0, 0, 0], [.058, .058, .03]);
+  const pupil = add(eye, MS, C.dark, [0, 0, .014], [.026, .026, .012]);
+  const lid = add(eye, MS, C.skin, [0, .02, .004], [.062, .03, .034]);
+  L.eyes.push({ eye, pupil, lid }); L.skin.push(lid);
+  for (const [px, py, w, h] of [[0, .035, .085, .01], [0, -.033, .085, .01], [-.043, 0, .01, .075], [.043, 0, .01, .075]]) add(eye, MB, [.15, .12, .1], [px, py, .025], [w, h, .01]);
+}
+add(L.head, MB, [.15, .12, .1], [0, .03, .155], [.03, .008, .008]);
+L.brows = [-1, 1].map(sx => add(L.head, MB, [.55, .55, .57], [sx * .058, .088, .148], [.07, .016, .015]));
+add(L.head, MB, [.78, .78, .8], [0, -.058, .148], [.1, .022, .02]);
+L.mouth = []; for (let i = 0; i < 7; i++) L.mouth.push(add(L.head, MB, [.45, .12, .1], [0, 0, .142], [.022, .012, .012]));
+L.open = add(L.head, MS, [.3, .06, .05], [0, -.095, .132], [.06, .04, .02]);
+L.vein = grp(L.head, [.085, .115, .125], [0, .5, 0]);
+for (const r of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) add(L.vein, MB, [.85, .1, .1], [Math.cos(r) * .014, Math.sin(r) * .014, 0], [.018, .007, .006], [0, 0, r + Math.PI / 4]);
+function arm(sx){
+  const sh = grp(L.chest, [sx * .25, .58, 0]);
+  add(sh, MS, C.blazer, [0, 0, 0], [.13, .13, .13]);
+  add(sh, MC, C.blazer, [0, -.15, 0], [.1, .3, .1]);
+  const el = grp(sh, [0, -.3, 0]);
+  add(el, MS, C.blazer, [0, 0, 0], [.1, .1, .1]);
+  add(el, MC, C.blazer, [0, -.13, 0], [.09, .26, .09]);
+  add(el, MC, C.shirt, [0, -.27, 0], [.085, .03, .085]);
+  const hand = add(el, MS, C.skin, [0, -.32, 0], [.08, .09, .07]); L.skin.push(hand);
+  return { sh, el, hand };
+}
+L.arms = [arm(-1), arm(1)];
+// steam puffs
+const puffs = []; for (let i = 0; i < 18; i++) puffs.push({ n:add(root, MS, [1, 1, 1], [0, -5, 0], [.1, .1, .1], null, { a:.5 }), life:0 });
+
+// poses [lx,ly,lz,lel, rx,ry,rz,rel] keyed on fury
+const POSES = [
+  { f:0,   p:[-.42, .55,-.05,-1.25, -.42,-.55, .05,-1.25] },   // calm: hands folded on the desk
+  { f:18,  p:[-.42, .55,-.05,-1.25, -.42,-.55, .05,-1.25] },
+  { f:30,  p:[-.2, .9,-.1,-1.95,  -.15,-.95, .1,-1.85] },      // annoyed: arms crossed
+  { f:45,  p:[-.2, .9,-.1,-1.95,  -.15,-.95, .1,-1.85] },
+  { f:56,  p:[.1, 0,-.75,-1.5,  -1.45, 0, .02, -.08] },        // angry: hand on hip, pointing at you
+  { f:73,  p:[.1, 0,-.75,-1.5,  -1.45, 0, .02, -.08] },
+  { f:84,  p:[-.25, 0,-2.55,-.55, -.25, 0, 2.55,-.55] },       // furious: both arms up
+  { f:101, p:[-.25, 0,-2.55,-.55, -.25, 0, 2.55,-.55] }
+];
+function poseAt(f){ for (let i = 1; i < POSES.length; i++) if (f <= POSES[i].f){ const a = POSES[i - 1], b = POSES[i], t = smooth(0, 1, (f - a.f) / (b.f - a.f)); return a.p.map((v, k) => lerp(v, b.p[k], t)); } return POSES[POSES.length - 1].p; }
+
+let blinkT = 2, slamT = 0, happyT = 0, recvT = 0;
+function animateLecturer(dt, t, f){
+  const P = poseAt(f), shake = f > 75 ? (f - 75) / 25 : 0;
+  const flail = f > 80 ? Math.sin(t * 14) * .25 * shake : 0;
+  L.arms.forEach((a, i) => { const o = i * 4, sgn = i ? 1 : -1;
+    a.sh.r = [P[o] + (i ? 0 : flail), P[o + 1], P[o + 2] + sgn * flail * .6];
+    a.el.r = [P[o + 3] + flail * .5, 0, 0]; });
+  if (recvT > 0){ recvT -= dt; const k = Math.sin(clamp(recvT / 1.1, 0, 1) * Math.PI); L.arms[1].sh.r = [lerp(L.arms[1].sh.r[0], -1.2, k), 0, lerp(L.arms[1].sh.r[2], .15, k)]; L.arms[1].el.r = [lerp(L.arms[1].el.r[0], -.3, k), 0, 0]; }
+  const breathe = Math.sin(t * 2) * .012;
+  L.body.s = [.56 + breathe, .86 + breathe, .36 + breathe];
+  slamT = Math.max(0, slamT - dt);
+  const slam = slamT > 0 ? Math.sin(slamT * 9) * .12 * (slamT / 1.6) : 0;
+  L.chest.r = [.04 + f / 100 * .14 + slam, Math.sin(t * .7) * .04 * (1 - shake), Math.sin(t * 31) * .02 * shake];
+  L.root.p = [Math.sin(t * 37) * .01 * shake, 0, -1.32 + f / 100 * .08];
+  L.head.r = [-.05 + Math.sin(t * 1.3) * .03 + (f > 55 ? -.1 : 0), Math.sin(t * .9) * .12 * (1 - f / 100) + mouseX * .15, Math.sin(t * 29) * .05 * shake];
+  // face colour
+  const red = smooth(45, 100, f), hc = [lerp(C.skin[0], .95, red), lerp(C.skin[1], .32, red), lerp(C.skin[2], .28, red)];
+  for (const n of L.skin) n.c = hc;
+  L.skin.forEach(n => n.e = [red * .08, 0, 0]);
+  // brows: inner ends drop as fury rises
+  const ang = lerp(-.18, .55, smooth(10, 85, f)), by = lerp(.098, .078, smooth(20, 80, f));
+  L.brows[0].r = [0, 0, -ang]; L.brows[1].r = [0, 0, ang]; L.brows.forEach(b => b.p[1] = by + (happyT > 0 ? .01 : 0));
+  // eyes: blink, pupils shrink
+  blinkT -= dt; const blink = blinkT < .12 ? 1 : 0; if (blinkT < 0) blinkT = rnd(2, 5);
+  const pz = lerp(.026, .014, smooth(50, 95, f));
+  for (const e of L.eyes){ e.pupil.s = [pz, pz, .012]; e.pupil.p = [mouseX * .008, mouseY * .006, .014]; e.lid.v = blink || f > 62; e.lid.p = [0, blink ? 0 : .026, .006]; e.lid.s = [.062, blink ? .06 : .028, .034]; }
+  // mouth: smile to frown, opens to shout
+  const curve = happyT > 0 ? 1.2 : lerp(.8, -1.1, smooth(15, 70, f));
+  L.mouth.forEach((m, i) => { const x = (i - 3) / 3; m.p = [x * .052, -.092 + curve * .018 * x * x - curve * .006, .142]; m.r = [0, 0, curve * .35 * x]; });
+  const talk = f > 78 ? .7 + Math.abs(Math.sin(t * 11)) * .6 : 0;
+  L.open.v = talk > 0; L.open.s = [.07, .03 + .04 * talk, .02];
+  L.vein.v = f > 58; const vp = 1 + Math.sin(t * 9) * .15; L.vein.s = [vp, vp, vp];
+  happyT = Math.max(0, happyT - dt);
+  // mug jitter
+  mug.p[0] = .78 + (f > 85 ? Math.sin(t * 50) * .004 : 0);
+  // steam
+  const rate = f > 70 ? (f - 70) / 30 * 18 : 0;
+  for (const p of puffs){
+    if (p.life <= 0 && Math.random() < rate * dt){
+      const hw = L.head.wm; if (!hw) continue;
+      const side = Math.random() < .5 ? -1 : 1;
+      p.life = 1; p.pos = [hw[12] + side * .17, hw[13] + .02, hw[14]]; p.vel = [side * rnd(.05, .25), rnd(.5, .9), rnd(-.05, .05)];
+    }
+    if (p.life > 0){ p.life -= dt * .9; for (let k = 0; k < 3; k++) p.pos[k] += p.vel[k] * dt; const sz = .05 + (1 - p.life) * .22;
+      p.n.p = p.pos; p.n.s = [sz, sz, sz]; p.n.a = .55 * p.life; p.n.v = true; } else p.n.v = false;
+  }
+}
+
+/* ---- chalkboard + name plate textures ---- */
+const chalkSmudges = Array.from({ length:60 }, () => [Math.random() * 1024, Math.random() * 448, rnd(20, 90), rnd(.01, .04)]);
+let boardKey = '';
+function drawBoard(force){
+  const lvl = furyLevel(fury), mus = furyMus(fury);
+  const key = [Math.floor(day * 10), lvl, Math.round(fury), rageT > 0, Object.values(mus).map(v => v.toFixed(2)).join()].join('|');
+  if (!force && key === boardKey) return; boardKey = key;
+  const g = bctx; g.fillStyle = '#1e3129'; g.fillRect(0, 0, 1024, 448);
+  for (const [x, y, r, a] of chalkSmudges){ g.fillStyle = `rgba(255,255,255,${a})`; g.beginPath(); g.ellipse(x, y, r, r * .45, .3, 0, 7); g.fill(); }
+  g.fillStyle = 'rgba(243,241,231,.92)'; g.font = '54px "Caveat Brush", cursive'; g.textBaseline = 'top';
+  g.fillText('Office Hours', 36, 22);
+  g.font = '34px "Caveat Brush", cursive'; g.fillStyle = 'rgba(247,228,99,.9)';
+  g.fillText(mode === 'play' || mode === 'pause' ? `Day ${day.toFixed(1)} of 14` : 'Dr. Fuzzworth', 40, 92);
+  // fury membership sketch
+  const ox = 520, oy = 70, w = 460, h = 150;
+  g.strokeStyle = 'rgba(243,241,231,.6)'; g.lineWidth = 3;
+  g.beginPath(); g.moveTo(ox, oy + h); g.lineTo(ox + w, oy + h); g.moveTo(ox, oy + h); g.lineTo(ox, oy); g.stroke();
+  const cols = { Calm:'rgba(140,220,220,.9)', Annoyed:'rgba(247,228,99,.9)', Angry:'rgba(245,160,80,.9)', Furious:'rgba(240,90,70,.95)' };
+  for (const [k, d] of Object.entries(FURY)){ g.strokeStyle = cols[k]; g.lineWidth = 4; g.beginPath();
+    for (let i = 0; i <= 50; i++){ const x = i * 2, y = engine.mu(d, x); const px = ox + x / 100 * w, py = oy + h - y * (h - 10); i ? g.lineTo(px, py) : g.moveTo(px, py); } g.stroke(); }
+  const fx = ox + fury / 100 * w; g.setLineDash([10, 8]); g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.moveTo(fx, oy - 8); g.lineTo(fx, oy + h); g.stroke(); g.setLineDash([]);
+  g.font = '26px "Caveat Brush", cursive'; g.fillStyle = 'rgba(243,241,231,.85)'; g.fillText('fury', ox + w - 40, oy + h + 6);
+  let y = 160; g.font = '36px "Caveat Brush", cursive';
+  for (const [k, v] of Object.entries(mus)){ g.fillStyle = k === lvl ? cols[k] : 'rgba(243,241,231,.55)'; g.fillText(`μ ${k.toLowerCase()} = ${v.toFixed(2)}`, 44, y); y += 46; }
+  g.font = '44px "Caveat Brush", cursive'; g.fillStyle = cols[lvl];
+  g.fillText(lvl === 'Calm' ? 'All good :)' : lvl === 'Annoyed' ? 'Hmm...' : lvl === 'Angry' ? 'WORK!' : 'GRRRR!!!', ox + 40, oy + h + 50);
+  if (rageT > 0){ g.save(); g.translate(512, 250); g.rotate(-.12); g.font = '170px "Caveat Brush", cursive'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = 'rgba(232,69,44,.95)'; g.fillText('LATE!!!', 0, 0); g.restore(); }
+  updTex(board.tex, boardCv);
+}
+function drawPlate(){ pctx.fillStyle = '#2a1d12'; pctx.fillRect(0, 0, 512, 96); pctx.fillStyle = '#e8c766'; pctx.font = '600 50px Fredoka, sans-serif'; pctx.textAlign = 'center'; pctx.textBaseline = 'middle'; pctx.fillText('DR. FUZZWORTH', 256, 50); updTex(plate.tex, plateCv); }
+
+/* ---- camera & render ---- */
+let mouseX = 0, mouseY = 0, camShake = 0, aspect = 1;
+addEventListener('pointermove', e => { mouseX = e.clientX / innerWidth * 2 - 1; mouseY = -(e.clientY / innerHeight * 2 - 1); });
+function resize(){ const d = Math.min(devicePixelRatio || 1, 2); cv.width = innerWidth * d | 0; cv.height = innerHeight * d | 0; gl.viewport(0, 0, cv.width, cv.height); aspect = innerWidth / innerHeight; }
+addEventListener('resize', resize); resize();
+let VP = null;
+function render(t){
+  const narrow = aspect < 1, sh = camShake;
+  const eye = [mouseX * .12 + Math.sin(t * 40) * .02 * sh, 1.3 + mouseY * .06 + Math.cos(t * 47) * .02 * sh + Math.sin(t * .6) * .01, narrow ? 2.7 : 1.85];
+  const target = [0, narrow ? 1.25 : 1.3, -1.3];
+  VP = mul(persp((narrow ? 62 : 50) * Math.PI / 180, aspect, .05, 30), lookAt(eye, target, [0, 1, 0]));
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.uniformMatrix4fv(U.uVP, false, VP); gl.uniform3fv(U.uL, [.45, .85, .65]); gl.uniform3fv(U.uCam, eye); gl.uniform3fv(U.uFog, [.12, .1, .09]);
+  transparent = []; walk(root, null);
+  gl.enable(gl.BLEND); gl.depthMask(false); for (const n of transparent) drawNode(n); gl.depthMask(true); gl.disable(gl.BLEND);
+}
+function project(p){ if (!VP) return null; const x = VP[0] * p[0] + VP[4] * p[1] + VP[8] * p[2] + VP[12], y = VP[1] * p[0] + VP[5] * p[1] + VP[9] * p[2] + VP[13], w = VP[3] * p[0] + VP[7] * p[1] + VP[11] * p[2] + VP[15];
+  return [(x / w * .5 + .5) * innerWidth, (1 - (y / w * .5 + .5)) * innerHeight]; }
+
+/* ================================================================
+   4. GAME STATE
+   ================================================================ */
+const TYPES = {
+  math:{ g:'∑', name:'Maths', col:'#4fc1c6', work:'Solve problems', hand:'Viva question', desc:'Solve problems · hand in by answering a viva question' },
+  writing:{ g:'¶', name:'Writing', col:'#f7e463', work:'Type the draft', hand:'Print & staple', desc:'Type sentences · hand in by printing and stapling' },
+  code:{ g:'</>', name:'Coding', col:'#b4a7ff', work:'Order the code', hand:'git push', desc:'Order code lines · hand in with a git push' },
+  fuzzy:{ g:'μ', name:'Fuzzy lab', col:'#ff9cbc', work:'Calibrate μ', hand:'Find the centroid', desc:'Calibrate memberships · hand in by finding the centroid' },
+  pres:{ g:'▶', name:'Presentation', col:'#ffb066', work:'Rehearse slides', hand:'Throw the USB', desc:'Rehearse slide order · hand in by throwing the USB' }
+};
+const POOL = {
+  math:['Linear Algebra Problem Set','Statistics Quiz','Discrete Maths Tutorial','Calculus Midterm Practice'],
+  writing:['History Essay','Ethics in AI Reflection','Lab Report Write-up','Literature Review'],
+  code:['Data Structures Lab','Web Dev Mini Project','Algorithms Assignment','Database SQL Lab'],
+  fuzzy:['Fuzzy Controller Design','Neural Nets Coursework','Expert System Prototype'],
+  pres:['Marketing Pitch','Group Project Presentation','Research Poster Talk']
+};
+const DIFFS = { chill:{ day:40, spawn:3.0, label:'Chill week' }, normal:{ day:28, spawn:2.2, label:'Normal semester' }, finals:{ day:18, spawn:1.6, label:'Finals week' } };
+let holdF = null, mode = 'menu', diffKey = 'normal', DAY = 28, SPAWN = 2.2, day = 0, nextSpawn = 0, tasks = [], strikes = 0, marks = 0, possible = 0, submitted = 0, missedN = 0;
+let furySum = 0, furyN = 0, spike = 0, rageT = 0, fury = 8, top = null, uidN = 0, spawned = 0;
+const uid = () => 't' + (++uidN);
+function startTasks(){ return [
+  { type:'fuzzy', name:'AI & Fuzzy Logic Final Project', deadline:3.0, weightage:30, progress:15, difficulty:8 },
+  { type:'math', name:'Calculus Weekly Online Quiz', deadline:1.0, weightage:5, progress:85, difficulty:3 },
+  { type:'code', name:'Software Engineering SRS Report', deadline:5.5, weightage:20, progress:45, difficulty:6 },
+  { type:'writing', name:'Elective Literature Reflection', deadline:11.0, weightage:10, progress:20, difficulty:2 }
+].map(t => ({ ...t, id:uid(), state:'open', pr:0 })); }
+
+function newGame(d){
+  diffKey = d || diffKey; DAY = DIFFS[diffKey].day; SPAWN = DIFFS[diffKey].spawn;
+  day = 0; nextSpawn = 1.2; tasks = startTasks(); strikes = 0; marks = 0; possible = 0; submitted = 0; missedN = 0; furySum = 0; furyN = 0; spike = 0; rageT = 0; spawned = 0;
+  cards.forEach(el => el.remove()); cards.clear(); closeGame();
+  ['#menu', '#end', '#pause'].forEach(s => $(s).hidden = true);
+  ['#hud', '#hudBtns', '#fury', '#queue', '#bubble'].forEach(s => $(s).hidden = false);
+  mode = 'play'; say('Ah, there you are. Sit. Let\'s talk about your deadlines.'); sfx('ok');
+}
+function spawnTask(){
+  if (tasks.filter(t => t.state === 'open').length >= 6) return;
+  const type = spawned === 0 ? 'pres' : pick(Object.keys(TYPES)); spawned++;
+  const used = new Set(tasks.map(t => t.name)), names = POOL[type].filter(n => !used.has(n));
+  const t = { id:uid(), type, name:names.length ? pick(names) : pick(POOL[type]) + ' II', deadline:Math.round(rnd(3.5, 9) * 2) / 2, weightage:ri(5, 35), progress:0, difficulty:ri(2, 9), state:'open', pr:0 };
+  tasks.push(t); toast(`New assignment: ${t.name} (${TYPES[t.type].name}, ${t.weightage}%)`); say(pick([`Oh, and ${t.name} is due in ${t.deadline} days.`, `I've just set ${t.name}. Enjoy!`, `Fresh off the press: ${t.name}.`])); sfx('spawn');
+}
+const gain = t => Math.ceil(100 / (2 + Math.round(t.difficulty / 2.5)));
+const openTasks = () => tasks.filter(t => t.state === 'open');
+
+function updateGame(dt){
+  const dd = dt / DAY; day += dd;
+  for (const t of openTasks()){ t.deadline = Math.max(0, t.deadline - dd); if (t.deadline <= 0) missTask(t); }
+  if (day >= nextSpawn){ spawnTask(); nextSpawn += SPAWN * rnd(.8, 1.2); }
+  if (day >= 14) endGame(false);
+}
+function computeFury(dt){
+  const ot = openTasks(); let mx = 0, sum = 0, ws = 0; top = null;
+  for (const t of ot){ t.pr = engine.priority(t); if (t.pr > mx){ mx = t.pr; top = t; } sum += t.pr * t.weightage; ws += t.weightage; }
+  let target = ot.length ? .75 * mx + .25 * (sum / (ws || 1)) + Math.max(0, ot.length - 3) * 3 : 4;
+  spike *= Math.exp(-dt * .7);
+  if (rageT > 0){ rageT -= dt; target = 100; }
+  if (holdF != null){ fury = holdF; return; }
+  target = clamp(target + spike, 0, 100);
+  fury = lerp(fury, target, 1 - Math.exp(-dt * 2.2));
+  camShake = rageT > 0 ? 1.4 : fury > 85 ? (fury - 85) / 15 * .5 : 0;
+  if (mode === 'play'){ furySum += fury * dt; furyN += dt; }
+}
+function missTask(t){
+  t.state = 'missed'; possible += t.weightage; strikes++; missedN++; rageT = 2.6; slamT = 1.6;
+  say(`LATE! “${t.name}” gets a ZERO!`, true, 4); toast(`Missed: ${t.name}. Strike ${strikes} of 3.`); sfx('rage');
+  $('#flash').style.opacity = .35; setTimeout(() => $('#flash').style.opacity = 0, 160);
+  if (cur && cur.task === t) closeGame();
+  if (strikes >= 3) setTimeout(() => endGame(true), 1800);
+}
+function submitTask(t){
+  t.state = 'done'; const bonus = clamp(t.deadline * .02, 0, .1), m = t.weightage * (1 + bonus);
+  marks += m; possible += t.weightage; submitted++; spike = -40; happyT = 2.5; recvT = 1.1; throwPaper();
+  say(pick([`Finally. “${t.name}” received.`, `Oh! Submitted early. I'm almost impressed.`, `Good. One less thing for me to shout about.`, `Received. See? That wasn't so hard.`]), false, 3.5);
+  toast(`Submitted ${t.name}: +${m.toFixed(1)} marks${bonus > .005 ? ` (early bonus +${Math.round(bonus * 100)}%)` : ''}`); sfx('win'); closeGame();
+}
+let flyT = -1;
+function throwPaper(){ flyT = 0; fly.v = true; }
+function animFly(dt){
+  if (flyT < 0) return; flyT += dt / .8; const k = clamp(flyT, 0, 1);
+  const a = [0, .95, 1.1], b = [-.32, .82 + doneCount() * .016, -.62];
+  fly.p = [lerp(a[0], b[0], k), lerp(a[1], b[1], k) + Math.sin(k * Math.PI) * .45, lerp(a[2], b[2], k)]; fly.r = [k * 6.3, k * 2, 0];
+  if (k >= 1){ flyT = -1; fly.v = false; }
+}
+const doneCount = () => tasks.filter(t => t.state === 'done').length;
+function endGame(probation){
+  if (mode === 'over') return; mode = 'over'; closeGame();
+  const pct = possible > 0 ? marks / possible * 100 : 0;
+  const g = probation ? 'F' : possible === 0 ? '–' : pct >= 85 ? 'A' : pct >= 70 ? 'B' : pct >= 55 ? 'C' : pct >= 45 ? 'D' : 'F';
+  const avg = furyN ? furySum / furyN : 0;
+  $('#eTitle').textContent = probation ? 'Academic probation' : 'Semester over';
+  $('#eGrade').textContent = g;
+  $('#eVerdict').textContent = probation ? '“Three late submissions. My office. Tomorrow. 8 a.m.”' : avg < 35 ? '“A pleasure to teach. Truly.”' : avg < 55 ? '“Solid work. You kept my blood pressure manageable.”' : avg < 75 ? '“You survived. So did I. Barely.”' : '“I need a holiday. Possibly a new career.”';
+  $('#eStats').innerHTML = [['Submitted', submitted], ['Late', missedN], ['Marks', `${marks.toFixed(1)} / ${possible}`], ['Average fury', Math.round(avg)]].map(([k, v]) => `<div><b class="num">${esc(v)}</b>${k}</div>`).join('');
+  $('#end').hidden = false;
+  try { const best = JSON.parse(localStorage.getItem('deadlineFury.best') || '{}'); const score = pct - missedN * 10;
+    if (!probation && possible > 0 && (best.score == null || score > best.score)) localStorage.setItem('deadlineFury.best', JSON.stringify({ score, grade:g, pct:Math.round(pct), diff:DIFFS[diffKey].label })); } catch(e){}
+  showBest(); sfx(probation ? 'rage' : 'win');
+}
+function showBest(){ try { const b = JSON.parse(localStorage.getItem('deadlineFury.best') || 'null'); $('#best').textContent = b ? `Best so far: grade ${b.grade} (${b.pct}%) on ${b.diff}.` : ''; } catch(e){ $('#best').textContent = ''; } }
+
+/* ---- speech ---- */
+let sayT = 0, sayLock = 0, lastLvl = '';
+function say(text, shout, lock){ const b = $('#bubble'); b.textContent = text; b.classList.toggle('shout', !!shout); sayT = 0; sayLock = lock || 3; }
+function ambient(){
+  const t = top, lvl = furyLevel(fury);
+  if (!t) return pick(['An empty in-tray. Suspicious.', 'Nothing due? Go and read something.']);
+  const d = t.deadline.toFixed(1), p = Math.round(t.progress), n = t.name;
+  return pick({
+    Calm:[`Everything looks on track. Keep going with ${n}.`, 'I do like a student who starts early.', 'Take your time. Not too much, though.'],
+    Annoyed:[`${n} is creeping up on you.`, `${p}% on ${n}? Interesting choice.`, `I hope ${n} is on your radar.`],
+    Angry:[`${n} is due in ${d} days. Tick tock.`, `${p}%?! It's worth ${t.weightage}% of your grade!`, `Why are you looking at me? Work on ${n}!`],
+    Furious:[`${n.toUpperCase()}! ${d} DAYS!`, `${p} PERCENT?! WHAT HAVE YOU BEEN DOING?!`, 'I AM ONE DEADLINE AWAY FROM FAILING YOU!']
+  }[lvl]);
+}
+function updateSpeech(dt){
+  sayT += dt; sayLock -= dt; const lvl = furyLevel(fury);
+  if (mode === 'play' && sayLock <= 0 && (sayT > 7 || lvl !== lastLvl)){ say(ambient(), lvl === 'Furious', 2); }
+  lastLvl = lvl;
+  const b = $('#bubble'); if (b.hidden || !L.head.wm) return;
+  const hw = L.head.wm, side = project([hw[12] - .24, hw[13] + .05, hw[14]]), above = project([hw[12], hw[13] + .34, hw[14]]); if (!side) return;
+  const r = b.getBoundingClientRect(), fits = side[0] - r.width > 250;
+  b.classList.toggle('up', !fits);
+  if (fits){ b.style.left = side[0] + 'px'; b.style.top = clamp(side[1], r.height / 2 + 8, innerHeight - r.height / 2 - 8) + 'px'; }
+  else { b.style.left = clamp(above[0], r.width / 2 + 8, innerWidth - r.width / 2 - 8) + 'px'; b.style.top = clamp(above[1], r.height + 8, innerHeight) + 'px'; }
+}
+
+/* ================================================================
+   5. HUD + QUEUE (cards updated in place)
+   ================================================================ */
+const cards = new Map(); let hudT = 0;
+function chipFor(pr){ const t = termAt('priorityScore', pr), c = { LowPriority:'#4fc1c6', ModeratePriority:'#f7e463', HighPriority:'#f39a3d', Critical:'#e8452c' }[t]; return [OUTPUTS.priorityScore.terms[t].label, c, t]; }
+function cardFor(t){
+  let el = cards.get(t.id); if (el) return el;
+  el = document.createElement('div'); el.className = 'card';
+  el.innerHTML = `<div class="glyph" style="background:${TYPES[t.type].col}">${esc(TYPES[t.type].g)}</div><div><div class="cname"></div><div class="cmeta"></div><div class="cbar"><i></i></div></div><div class="cside"><span class="chip"></span><button class="btn sm">Work</button></div>`;
+  el.querySelector('.cname').textContent = t.name; el.querySelector('.cname').title = t.name;
+  el.querySelector('button').addEventListener('click', () => openGame(t.id));
+  cards.set(t.id, el); return el;
+}
+function updateHUD(){
+  $('#hDay').textContent = day.toFixed(1); $('#hSem').style.width = clamp(day / 14 * 100, 0, 100) + '%'; $('#hMarks').textContent = marks.toFixed(1);
+  [...$('#hStrikes').children].forEach((s, i) => s.classList.toggle('on', i < strikes));
+  const lvl = furyLevel(fury), mus = furyMus(fury);
+  $('#fLvl').textContent = lvl === 'Furious' ? 'FURIOUS' : lvl; $('#fVal').textContent = Math.round(fury);
+  $('#fMark').style.left = fury + '%';
+  $('#fMus').innerHTML = Object.entries(mus).map(([k, v]) => `<span class="${k === lvl ? 'hi' : ''}">μ ${k.toLowerCase()} ${v.toFixed(2)}</span>`).join('');
+  $('#fWhy').textContent = top ? `Driven by ${top.name}: fuzzy priority ${top.pr.toFixed(0)} (${chipFor(top.pr)[0]})` : 'No open assignments';
+  const host = $('#cards'), ot = openTasks().sort((a, b) => b.pr - a.pr);
+  for (const [id, el] of cards) if (!ot.find(t => t.id === id)){ el.remove(); cards.delete(id); }
+  ot.forEach((t, i) => {
+    const el = cardFor(t); if (host.children[i] !== el) host.insertBefore(el, host.children[i] || null);
+    const [lab, col, term] = chipFor(t.pr), chip = el.querySelector('.chip');
+    chip.textContent = `${lab} ${t.pr.toFixed(0)}`; chip.style.background = col;
+    el.classList.toggle('crit', term === 'Critical'); el.classList.toggle('active', !!(cur && cur.task === t));
+    el.querySelector('.cmeta').innerHTML = `Due <b class="num ${t.deadline < 1 ? 'urgent' : ''}">${t.deadline.toFixed(1)}d</b> · ${t.weightage}% · diff ${t.difficulty}`;
+    el.querySelector('.cbar i').style.width = t.progress + '%';
+    el.querySelector('button').textContent = t.progress >= 100 ? 'Hand in' : 'Work';
+  });
+  let empty = host.querySelector('.empty');
+  if (!ot.length && !empty){ empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = 'All clear! New assignments will arrive soon.'; host.appendChild(empty); }
+  if (ot.length && empty) empty.remove();
+  todoSheets.forEach((s, i) => s.v = i < Math.min(12, ot.length * 2));
+  doneSheets.forEach((s, i) => s.v = i < Math.min(20, doneCount()) && !(flyT >= 0 && i === doneCount() - 1));
+  if (cur){ const t = cur.task; $('#gProg').style.width = t.progress + '%'; $('#gDue').textContent = `${t.deadline.toFixed(1)}d left`; $('#gDue').style.color = t.deadline < 1 ? 'var(--red)' : ''; }
+}
+let toastT = 0;
+function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 3200); }
+
+/* ================================================================
+   6. MINI-GAMES: work rounds and hand-in rituals
+   ================================================================ */
+let cur = null;
+function openGame(id){
+  const t = tasks.find(x => x.id === id); if (!t || t.state !== 'open' || mode !== 'play') return;
+  closeGame(); cur = { task:t, timers:[] };
+  const ty = TYPES[t.type]; $('#gGlyph').textContent = ty.g; $('#gGlyph').style.background = ty.col; $('#gName').textContent = t.name;
+  $('#game').hidden = false; document.body.classList.add('ingame'); runStage();
+}
+function closeGame(){ if (cur){ cur.timers.forEach(clearTimeout); if (cur.stop) cur.stop(); } cur = null; $('#game').hidden = true; document.body.classList.remove('ingame'); }
+function runStage(){
+  if (!cur) return; const t = cur.task, stage = t.progress >= 100 ? 'submit' : 'work';
+  if (cur.stop) cur.stop(); cur.stop = null; cur.key = null; cur.keyup = null;
+  $('#gStage').textContent = stage === 'work' ? `${TYPES[t.type].work} · +${gain(t)}% each` : `Hand-in: ${TYPES[t.type].hand}`;
+  $('#gTip').textContent = stage === 'work' ? `${TYPES[t.type].name} · difficulty ${t.difficulty}/10` : 'Last step. Do it properly!';
+  const body = $('#gBody'), api = {
+    ok:() => { if (!cur || cur.task !== t) return; if (stage === 'work') addProgress(t); else submitTask(t); },
+    bad:msg => failFx(msg),
+    later:(f, ms) => cur.timers.push(setTimeout(f, ms))
+  };
+  (stage === 'work' ? WORK : HANDIN)[t.type](t, body, api);
+  updateHUD();
+}
+function addProgress(t){
+  t.progress = Math.min(100, t.progress + gain(t)); sfx('ok'); spike -= 6;
+  if (t.progress >= 100){ say('Finished? Then hand it in properly.', false, 3); toast(`${t.name} is at 100%. Time to hand it in!`); }
+  runStage();
+}
+function failFx(msg){ spike += 9; sfx('bad'); if (msg) say(msg, fury > 75, 2.5); const g = $('#game'); g.classList.remove('shake'); void g.offsetWidth; g.classList.add('shake'); }
+
+function mathQ(d){
+  const k = d < 4 ? 0 : d < 7 ? 1 : 2, r = Math.random();
+  if (k === 0){ if (r < .5){ const a = ri(12, 89), b = ri(11, 79); return { q:`${a} + ${b}`, a:a + b }; } if (r < .8){ const a = ri(3, 9), b = ri(3, 9); return { q:`${a} × ${b}`, a:a * b }; } const a = ri(40, 99), b = ri(11, 39); return { q:`${a} − ${b}`, a:a - b }; }
+  if (k === 1){ if (r < .4){ const x = ri(2, 12), a = ri(2, 9), b = ri(1, 20); return { q:`Solve for x: ${a}x + ${b} = ${a * x + b}`, a:x }; } if (r < .7){ const a = ri(12, 29), b = ri(3, 9); return { q:`${a} × ${b}`, a:a * b }; } const a = ri(11, 19); return { q:`${a}²`, a:a * a }; }
+  if (r < .45){ const a = ri(2, 6), n = ri(2, 3), x = ri(1, 3); return { q:`d/dx (${a}x${n === 2 ? '²' : '³'}) at x = ${x}`, a:a * n * x ** (n - 1) }; }
+  if (r < .75){ const b = ri(1, 4), c = ri(1, 3); return { q:`∫ from 0 to ${b} of ${2 * c}x dx`, a:c * b * b }; }
+  const x = ri(4, 15); return { q:`Solve x² = ${x * x}, x > 0`, a:x };
+}
+const SENT_SHORT = ['Fuzzy sets allow partial membership.', 'Every rule fires with some strength.', 'Deadlines are closer than they appear.', 'The centroid balances the whole shape.', 'Good essays argue one clear point.', 'Cite your sources as you go.'];
+const SENT_LONG = ['Mamdani inference clips each consequent at its rule strength.', 'A reflection should link personal experience to theory.', 'Requirements must be complete, consistent and verifiable.', 'Linguistic variables let us reason with words like soon.', 'Each paragraph needs evidence, analysis and a clear link back.'];
+const SNIPS = [
+  ['def mean(xs):', '    total = sum(xs)', '    n = len(xs)', '    return total / n'],
+  ['best = a[0]', 'for x in a:', '    if x > best:', '        best = x', 'print(best)'],
+  ['function trimf(x, a, b, c) {', '  if (x <= a || x >= c) return 0;', '  if (x < b) return (x - a) / (b - a);', '  return (c - x) / (c - b);', '}'],
+  ['SELECT name, grade', 'FROM students', 'WHERE grade >= 50', 'ORDER BY grade DESC;'],
+  ['lo, hi = 0, len(a) - 1', 'while lo <= hi:', '    mid = (lo + hi) // 2', '    if a[mid] < t: lo = mid + 1', '    else: hi = mid - 1']
+];
+function fitCanvas(c){ const d = Math.min(devicePixelRatio || 1, 2), w = c.clientWidth, h = c.clientHeight; c.width = w * d; c.height = h * d; const g = c.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, w, h]; }
+
+const WORK = {
+  math(t, el, api){
+    const q = mathQ(t.difficulty);
+    el.innerHTML = `<p class="mg-hint">Solve it and press Enter.</p><div class="mq"></div><form class="rowf"><input id="ans" inputmode="decimal" autocomplete="off" aria-label="Your answer"><button class="btn y">Check</button></form>`;
+    el.querySelector('.mq').textContent = q.q;
+    const inp = el.querySelector('#ans'); inp.focus();
+    el.querySelector('form').addEventListener('submit', e => { e.preventDefault(); const v = parseFloat(inp.value.replace(',', '.'));
+      if (Math.abs(v - q.a) < 1e-6) api.ok(); else { api.bad(pick(['Wrong. Again.', 'No. Check your working.', 'Did you even read the question?'])); inp.value = ''; inp.focus(); } });
+  },
+  writing(t, el, api){
+    const s = pick(t.difficulty >= 6 ? SENT_LONG : SENT_SHORT);
+    el.innerHTML = `<p class="mg-hint">Type the sentence exactly, punctuation included.</p><div class="typer" id="ty"></div><input id="tin" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Type the sentence" style="width:100%">`;
+    const ty = el.querySelector('#ty'), inp = el.querySelector('#tin'); let errs = 0, lastBad = false;
+    const draw = v => { ty.innerHTML = [...s].map((ch, i) => { const c = esc(ch); if (i < v.length) return `<span class="${v[i] === ch ? 'ok' : 'bad'}">${c}</span>`; return `<span class="${i === v.length ? 'cur' : 'todo'}">${c}</span>`; }).join(''); };
+    draw(''); inp.focus();
+    inp.addEventListener('input', () => { const v = inp.value; draw(v);
+      const bad = [...v].some((ch, i) => ch !== s[i]); if (bad && !lastBad){ errs++; if (errs % 4 === 0) api.bad('Typos! In MY module?'); else sfx('tick'); } lastBad = bad;
+      if (v === s) api.ok(); });
+  },
+  code(t, el, api){
+    const lines = pick(SNIPS); let order = shuffle(lines); while (order.join() === lines.join()) order = shuffle(lines);
+    el.innerHTML = `<p class="mg-hint">Click the lines in the correct order to rebuild the program.</p><div class="code-out" id="co"></div><div class="pool" id="pool"></div>`;
+    const out = el.querySelector('#co'), pool = el.querySelector('#pool'); let idx = 0;
+    const reset = () => { idx = 0; out.textContent = ''; pool.innerHTML = ''; order.forEach(l => { const b = document.createElement('button'); b.textContent = l; b.addEventListener('click', () => {
+      if (l === lines[idx]){ idx++; b.remove(); out.textContent += (out.textContent ? '\n' : '') + l; sfx('tick'); if (idx === lines.length) api.later(api.ok, 250); }
+      else { b.classList.add('wrong'); api.bad('That line does NOT go there.'); api.later(reset, 350); } }); pool.appendChild(b); }); };
+    reset();
+  },
+  fuzzy(t, el, api){
+    const vk = pick(Object.keys(INPUTS)), V = INPUTS[vk], tk = pick(Object.keys(V.terms)), d = V.terms[tk], target = pick([.25, .5, .75, 1]);
+    const label = d.label || tk;
+    el.innerHTML = `<p class="mg-hint">Move x until <b>μ<sub>${esc(label)}</sub>(x) = ${target.toFixed(2)}</b> on <b>${V.label}</b>, then lock it in (within ±0.06).</p><canvas class="plot" id="pl"></canvas>
+      <input type="range" id="xr" min="${V.min}" max="${V.max}" step="${(V.max - V.min) / 280}" value="${V.min}" aria-label="x value" style="width:100%;margin:8px 0">
+      <div class="rowf" style="align-items:center;justify-content:space-between"><span class="num" id="rd"></span><button class="btn y" id="lk">Lock in</button></div>`;
+    const c = el.querySelector('#pl'), xr = el.querySelector('#xr'), rd = el.querySelector('#rd');
+    const draw = () => { const x = +xr.value, m = engine.mu(d, x), [g, w, h] = fitCanvas(c), P = 12, X = v => P + (v - V.min) / (V.max - V.min) * (w - 2 * P), Y = v => h - 18 - v * (h - 34);
+      g.strokeStyle = 'rgba(243,241,231,.15)'; for (const v of [0, .5, 1]){ g.beginPath(); g.moveTo(P, Y(v)); g.lineTo(w - P, Y(v)); g.stroke(); }
+      g.setLineDash([6, 5]); g.strokeStyle = '#f7e463'; g.beginPath(); g.moveTo(P, Y(target)); g.lineTo(w - P, Y(target)); g.stroke(); g.setLineDash([]);
+      g.fillStyle = 'rgba(255,156,188,.18)'; g.strokeStyle = '#ff9cbc'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(X(V.min), Y(0));
+      for (let i = 0; i <= 200; i++){ const v = V.min + (V.max - V.min) * i / 200; g.lineTo(X(v), Y(engine.mu(d, v))); } g.lineTo(X(V.max), Y(0)); g.fill(); g.stroke();
+      g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(X(x), 8); g.lineTo(X(x), h - 18); g.stroke();
+      g.fillStyle = '#fff'; g.beginPath(); g.arc(X(x), Y(m), 5, 0, 7); g.fill();
+      g.fillStyle = '#b4c2b9'; g.font = '12px Fredoka, sans-serif'; g.fillText(`${V.min}${V.unit}`, P, h - 4); g.textAlign = 'right'; g.fillText(`${V.max}${V.unit}`, w - P, h - 4); g.textAlign = 'left';
+      rd.textContent = `x = ${x.toFixed(2)}${V.unit} · μ = ${m.toFixed(2)}`; };
+    xr.addEventListener('input', draw); requestAnimationFrame(draw);
+    el.querySelector('#lk').addEventListener('click', () => { const m = engine.mu(d, +xr.value); if (Math.abs(m - target) <= .06) api.ok(); else api.bad(`μ = ${m.toFixed(2)}. I asked for ${target.toFixed(2)}!`); });
+  },
+  pres(t, el, api){
+    const ARW = ['←', '↑', '→', '↓'], KEYS = { ArrowLeft:0, ArrowUp:1, ArrowRight:2, ArrowDown:3 };
+    const n = 3 + Math.floor(t.difficulty / 3), seq = Array.from({ length:n }, () => ri(0, 3)); let phase = 'show', idx = 0;
+    el.innerHTML = `<p class="mg-hint">Memorise the slide order, then repeat it with the buttons or arrow keys.</p><div class="seqmsg" id="sm">Watch the slides...</div><div class="arrows">${ARW.map((a, i) => `<button data-i="${i}" aria-label="Arrow ${a}">${a}</button>`).join('')}</div>`;
+    const btns = [...el.querySelectorAll('.arrows button')], sm = el.querySelector('#sm');
+    const lit = (i, ms) => { btns[i].classList.add('lit'); api.later(() => btns[i].classList.remove('lit'), ms); };
+    seq.forEach((s, i) => api.later(() => { lit(s, 380); sfx('tick'); }, 500 + i * 560));
+    api.later(() => { phase = 'input'; sm.textContent = `Your turn: ${n} slides`; }, 500 + n * 560);
+    const press = i => { if (phase !== 'input') return; lit(i, 150);
+      if (i === seq[idx]){ idx++; sm.textContent = `${idx} / ${n}`; sfx('tick'); if (idx === n){ phase = 'done'; api.later(api.ok, 250); } }
+      else { phase = 'done'; api.bad('Wrong slide! The audience is confused.'); api.later(runStage, 700); } };
+    btns.forEach(b => b.addEventListener('click', () => press(+b.dataset.i)));
+    cur.key = e => { if (e.key in KEYS){ press(KEYS[e.key]); return true; } };
+  }
+};
+
+const HANDIN = {
+  math(t, el, api){
+    const q = mathQ(9);
+    say(`Viva time. ${q.q}?`, false, 6);
+    el.innerHTML = `<p class="mg-hint">Dr. Fuzzworth wants to check you really did it yourself. Answer his viva question.</p><div class="mq"></div><form class="rowf"><input id="ans" inputmode="decimal" autocomplete="off" aria-label="Viva answer"><button class="btn y">Answer</button></form>`;
+    el.querySelector('.mq').textContent = q.q;
+    const inp = el.querySelector('#ans'); inp.focus();
+    el.querySelector('form').addEventListener('submit', e => { e.preventDefault(); if (Math.abs(parseFloat(inp.value.replace(',', '.')) - q.a) < 1e-6) api.ok(); else { api.bad('Wrong! Did you copy this from someone?'); inp.value = ''; inp.focus(); } });
+  },
+  writing(t, el, api){
+    el.innerHTML = `<p class="mg-hint">Print it (hold the button or Space), then staple it 3 times.</p><div class="meter"><i id="pm"></i></div><div class="rowf"><button class="btn y" id="pr">Hold to print</button><button class="btn" id="st" disabled>Staple 0 / 3</button></div>`;
+    const pm = el.querySelector('#pm'), pr = el.querySelector('#pr'), st = el.querySelector('#st'); let fill = 0, hold = false, staples = 0, raf = 0, last = performance.now();
+    const loop = now => { const dt = (now - last) / 1000; last = now; if (hold && fill < 1){ fill = Math.min(1, fill + dt / 1.6); pm.style.width = fill * 100 + '%'; if (fill >= 1){ pr.textContent = 'Printed!'; pr.disabled = true; st.disabled = false; st.focus(); sfx('ok'); } } raf = requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop);
+    const on = e => { e.preventDefault(); hold = true; }, off = () => hold = false;
+    pr.addEventListener('pointerdown', on); ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => pr.addEventListener(ev, off));
+    st.addEventListener('click', () => { staples++; st.textContent = `Staple ${staples} / 3`; sfx('tick'); if (staples >= 3) api.later(api.ok, 200); });
+    cur.key = e => { if (e.key === ' ' && fill < 1){ hold = true; return true; } };
+    cur.keyup = e => { if (e.key === ' ') hold = false; };
+    cur.stop = () => cancelAnimationFrame(raf);
+  },
+  code(t, el, api){
+    el.innerHTML = `<p class="mg-hint">Hand in by pushing your code. Type <code>git push origin main</code> and press Enter.</p><div class="term"><div class="tout" id="to"></div><form class="tline"><span>$</span><input id="ti" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Terminal input"></form></div>`;
+    const to = el.querySelector('#to'), ti = el.querySelector('#ti'); ti.focus();
+    const line = (s, cls) => { const d = document.createElement('div'); d.textContent = s; if (cls) d.className = cls; to.appendChild(d); };
+    const slug = t.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    el.querySelector('form').addEventListener('submit', e => { e.preventDefault(); const v = ti.value.trim().replace(/\s+/g, ' '); ti.value = ''; line('$ ' + v);
+      if (v === 'git push origin main'){ ti.disabled = true;
+        ['Enumerating objects: 42, done.', 'Compressing objects: 100% (31/31), done.', 'Writing objects: 100% (42/42), 9.81 KiB', `To uni.git:${slug}.git`, '   a1b2c3d..e4f5a6b  main -> main'].forEach((s, i) => api.later(() => line(s), 180 * (i + 1)));
+        api.later(api.ok, 180 * 6 + 300); }
+      else if (v.startsWith('git')) { line("error: that's not quite it. Try: git push origin main", 'err'); api.bad('Do you even version control?'); }
+      else { line(`bash: ${v.split(' ')[0] || '(empty)'}: command not found`, 'err'); api.bad('That is not how you submit code.'); } });
+  },
+  fuzzy(t, el, api){
+    const o = engine.evaluate(t).out.priorityScore, xs = o.xs, agg = o.agg, xs_ = o.crisp, tol = 7; let guess = null, done = false;
+    el.innerHTML = `<p class="mg-hint">Defuzzify your own report. This is the aggregated priority set for this assignment. Click where you think the <b>centroid x*</b> is (within ±${tol}).</p><canvas class="plot" id="pl" style="height:170px"></canvas><div class="seqmsg" id="cm"></div>`;
+    const c = el.querySelector('#pl'), cm = el.querySelector('#cm');
+    const geo = w => ({ P:14, X:v => 14 + v / 100 * (w - 28) });
+    const draw = () => { const [g, w, h] = fitCanvas(c), { X } = geo(w), Y = v => h - 20 - v * (h - 36);
+      g.strokeStyle = 'rgba(243,241,231,.15)'; for (const v of [0, .5, 1]){ g.beginPath(); g.moveTo(14, Y(v)); g.lineTo(w - 14, Y(v)); g.stroke(); }
+      g.setLineDash([5, 4]); g.lineWidth = 1.2; const tc = ['#4fc1c6', '#f7e463', '#f39a3d', '#e8452c'];
+      Object.values(OUTPUTS.priorityScore.terms).forEach((d, i) => { g.strokeStyle = tc[i]; g.beginPath(); for (let k = 0; k <= 100; k++){ const v = k, yy = Y(engine.mu(d, v)); k ? g.lineTo(X(v), yy) : g.moveTo(X(v), yy); } g.stroke(); });
+      g.setLineDash([]);
+      const gr = g.createLinearGradient(0, Y(1), 0, Y(0)); gr.addColorStop(0, 'rgba(255,156,188,.75)'); gr.addColorStop(1, 'rgba(255,156,188,.1)');
+      g.fillStyle = gr; g.beginPath(); g.moveTo(X(0), Y(0)); for (let i = 0; i < xs.length; i++) g.lineTo(X(xs[i]), Y(agg[i])); g.lineTo(X(100), Y(0)); g.fill();
+      g.strokeStyle = '#ff9cbc'; g.lineWidth = 2.5; g.beginPath(); for (let i = 0; i < xs.length; i++){ i ? g.lineTo(X(xs[i]), Y(agg[i])) : g.moveTo(X(xs[i]), Y(agg[i])); } g.stroke();
+      g.fillStyle = '#b4c2b9'; g.font = '12px Fredoka, sans-serif'; for (const v of [0, 25, 50, 75, 100]){ g.textAlign = v === 0 ? 'left' : v === 100 ? 'right' : 'center'; g.fillText(v, X(v), h - 4); }
+      if (guess != null){ g.strokeStyle = '#f7e463'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(guess), 6); g.lineTo(X(guess), h - 20); g.stroke(); }
+      if (done){ g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.moveTo(X(xs_), 4); g.lineTo(X(xs_), h - 20); g.stroke(); } };
+    requestAnimationFrame(draw);
+    c.addEventListener('click', e => { if (done) return; const r = c.getBoundingClientRect(), w = r.width; guess = clamp((e.clientX - r.left - 14) / (w - 28) * 100, 0, 100);
+      if (Math.abs(guess - xs_) <= tol){ done = true; cm.textContent = `x* = ${xs_.toFixed(1)}. Your guess: ${guess.toFixed(1)}. Spot on!`; draw(); api.later(api.ok, 900); }
+      else { cm.textContent = `Not there. The centroid is further ${guess < xs_ ? 'right' : 'left'}.`; draw(); api.bad('That is NOT the centre of gravity.'); } });
+  },
+  pres(t, el, api){
+    const w = clamp(24 - t.difficulty * 1.3, 10, 22), speed = 2 + t.difficulty * .18;
+    el.innerHTML = `<p class="mg-hint">Toss the USB stick into Dr. Fuzzworth's hand. Click Throw or press Space when the marker is in the zone.</p><div class="aim"><div class="zone" style="left:${50 - w / 2}%;width:${w}%"></div><div class="mark" id="mk"></div></div><button class="btn y" id="th">Throw</button>`;
+    const mk = el.querySelector('#mk'); let pos = 0, raf = 0, t0 = performance.now(), locked = false;
+    const loop = now => { pos = 50 + 47 * Math.sin((now - t0) / 1000 * speed); mk.style.left = pos + '%'; raf = requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop);
+    const thr = () => { if (locked) return; if (Math.abs(pos - 50) <= w / 2){ locked = true; cancelAnimationFrame(raf); api.later(api.ok, 300); } else api.bad(pick(['Missed! It went in the bin.', 'You hit my coffee!', 'That landed on the floor.'])); };
+    el.querySelector('#th').addEventListener('click', thr);
+    cur.key = e => { if (e.key === ' '){ thr(); return true; } };
+    cur.stop = () => cancelAnimationFrame(raf);
+  }
+};
+
+/* ================================================================
+   7. SOUND (tiny Web Audio blips)
+   ================================================================ */
+let ac = null, muted = false;
+function sfx(kind){
+  if (muted) return; try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); } catch(e){ return; }
+  const N = { ok:[[660, .08], [880, .1]], win:[[523, .1], [659, .1], [784, .16]], bad:[[180, .18]], rage:[[110, .35], [90, .35]], tick:[[1200, .03]], spawn:[[440, .08], [550, .08]] }[kind] || [];
+  let t = ac.currentTime;
+  for (const [f, d] of N){ const o = ac.createOscillator(), g = ac.createGain(); o.type = kind === 'rage' || kind === 'bad' ? 'sawtooth' : 'triangle'; o.frequency.value = f;
+    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.12, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + d); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + d + .02); t += d * .9; }
+}
+
+/* ================================================================
+   8. INPUT + LOOP
+   ================================================================ */
+$('#typeList').innerHTML = Object.values(TYPES).map(ty => `<div><span class="glyph" style="background:${ty.col}">${esc(ty.g)}</span><span><b>${ty.name}</b>${esc(ty.desc)}</span></div>`).join('');
+document.querySelectorAll('[data-d]').forEach(b => b.addEventListener('click', () => newGame(b.dataset.d)));
+$('#bAgain').addEventListener('click', () => newGame());
+$('#bMenu').addEventListener('click', () => { $('#end').hidden = true; $('#menu').hidden = false; mode = 'menu'; ['#hud', '#hudBtns', '#fury', '#queue'].forEach(s => $(s).hidden = true); });
+$('#gLeave').addEventListener('click', closeGame);
+function togglePause(){ if (mode === 'play'){ mode = 'pause'; $('#pause').hidden = false; } else if (mode === 'pause'){ mode = 'play'; $('#pause').hidden = true; } }
+$('#bPause').addEventListener('click', togglePause); $('#bResume').addEventListener('click', togglePause);
+$('#bMute').addEventListener('click', e => { muted = !muted; e.currentTarget.textContent = muted ? 'Sound off' : 'Sound on'; e.currentTarget.setAttribute('aria-pressed', muted); });
+addEventListener('keydown', e => {
+  if (cur && cur.key && mode === 'play' && cur.key(e)){ e.preventDefault(); return; }
+  if (e.key === 'Escape' && cur){ closeGame(); return; }
+  const tag = (e.target.tagName || '').toLowerCase(); if (tag === 'input') return;
+  if (e.key === 'p' || e.key === 'P') togglePause();
+});
+addEventListener('keyup', e => { if (cur && cur.keyup) cur.keyup(e); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'play') togglePause(); });
+
+let last = performance.now(), T = 0, boardT = 0;
+function frame(now){
+  const dt = Math.min(.05, (now - last) / 1000); last = now; T += dt;
+  if (mode === 'play') updateGame(dt);
+  if (mode !== 'pause') computeFury(dt);
+  if (mode === 'menu') fury = 10 + Math.sin(T * .4) * 6;
+  animateLecturer(dt, T, fury); animFly(dt);
+  const ang = (mode === 'menu' ? T * .05 : day) * Math.PI * 2; minH.r = [0, 0, -ang * 24]; hourH.r = [0, 0, -ang * 2];
+  render(T);
+  if (mode !== 'menu'){ updateSpeech(dt); hudT += dt; if (hudT > .2){ hudT = 0; updateHUD(); } }
+  boardT += dt; if (boardT > .25){ boardT = 0; drawBoard(); }
+  requestAnimationFrame(frame);
+}
+drawPlate(); drawBoard(true); showBest();
+if (document.fonts) document.fonts.ready.then(() => { drawPlate(); drawBoard(true); });
+requestAnimationFrame(frame);
+window.__df = { hold:v => { holdF = v; if (v != null) fury = v; }, get tasks(){ return tasks; }, newGame, openGame, engine, get mode(){ return mode; } };
+}
+</script>
+</body>
+</html>
